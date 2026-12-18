@@ -1,0 +1,303 @@
+/**
+ * SOPTE application layout, v20261218.01.29.
+ *
+ * The website owns base typography, link appearance, and accessibility rules.
+ * This file owns only the text editor workspace. Unlike a portfolio article,
+ * an editor should use the available screen rather than have large page margins.
+ * The monochrome palette and Unicode symbol-over-label controls echo the other tools.
+ */
+.sopte-page {
+  --editor-font-family: ui-monospace, monospace;
+  --editor-font-size: 1rem;
+  --editor-line-height: 1.25rem;
+  --editor-padding: .5rem;
+  --app-border: #e3e6e8;
+  --app-muted: #5f6870;
+  margin: 0;
+  overflow: hidden;
+}
+
+/* Full-height workspace. visualViewport provides a keyboard-aware height on
+   mobile browsers that resize only the visual viewport. The CSS fallback works
+   before JavaScript loads and in browsers without visualViewport. */
+.sopte-page #main-content {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  height: var(--sopte-viewport-height, 100dvh);
+  min-height: 0;
+  margin: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  font: 1rem/1.4 system-ui, sans-serif;
+  color: #202124;
+}
+
+/* Two compact rows: application identity and menus, then the editable filename.
+   Keep the filename at 16px to avoid automatic input zoom on iOS Safari. */
+.app-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  min-height: 52px;
+  padding: .125rem .5rem .125rem .75rem;
+  border-bottom: 1px solid var(--app-border);
+  background: #fff;
+}
+.app-header h1 {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.2;
+  letter-spacing: .025em;
+}
+.filename-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  padding: 0 .5rem 0 .75rem;
+  border-bottom: 1px solid var(--app-border);
+}
+#fileName {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 0;
+  min-height: 44px;
+  padding: .25rem 0;
+  border: 0;
+  background: transparent;
+  color: #5f6870;
+  font: 1rem/1.25 system-ui, sans-serif;
+  text-overflow: ellipsis;
+}
+#fileName:focus-visible { outline-offset: -2px; }
+#dirtyIndicator { font: 1rem/1 system-ui, sans-serif; color: #202124; }
+.filename-edit {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: text;
+  color: var(--app-muted);
+}
+.app-actions { display: flex; align-items: center; flex: none; gap: .15rem; }
+.app-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .125rem;
+  width: 48px;
+  min-height: 48px;
+  padding: .125rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: .6875rem;
+  line-height: 1.15;
+}
+/* Text presentation selector on the gear requests a monochrome glyph.
+   Font fallbacks vary across devices; visible labels remain authoritative. */
+.action-symbol {
+  font: 1.5rem/1 system-ui, "Segoe UI Symbol", sans-serif;
+  font-variant-emoji: text;
+}
+@media (hover: hover) { .app-action:hover { background: #f3f3f3; } }
+.app-action:active { background: #e3e6e8; }
+
+/* ===== Editor layout ===== */
+.sopte-editor-area {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  align-items: stretch;
+  background: transparent;
+}
+
+/* ===== Editor + Line Numbers ===== */
+#editorWrapper {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+/* Keep typography IDENTICAL across editor, mirror, and gutter */
+#editor,
+#editorMirror,
+#lineNumbers {
+  font-family: var(--editor-font-family);
+  font-size:   var(--editor-font-size);
+  line-height: var(--editor-line-height);
+}
+
+/* Textarea */
+#editor {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  padding: var(--editor-padding);
+  overflow: auto; /* vertical + (maybe) horizontal */
+  background: #fff;
+}
+
+/* Gutter */
+#lineNumbers {
+  background: #f0f0f0;
+  color: #666;
+  text-align: right;
+  user-select: none;
+  overflow: hidden;         /* scroll synced from JS */
+  padding-top: var(--editor-padding);
+  padding-bottom: var(--editor-padding);
+  /* left/right padding */
+  padding-left: .5rem;
+  padding-right: .5rem;
+}
+
+/* Hidden mirror for wrapped-line measurement */
+#editorMirror {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre-wrap;      /* synced further in JS when wrap toggles */
+  overflow-wrap: break-word;
+  word-break: normal;
+  box-sizing: border-box;     /* width/padding/borders are synced in JS */
+}
+
+
+/* The existing wrap-aware gutter relies on identical font metrics in the
+   textarea, gutter and measurement mirror. Do not style them independently. */
+.sopte-editor-area { position: relative; min-height: 0; }
+#editorWrapper { min-width: 0; }
+#editor { width: 0; color: #202124; min-height: 0; }
+#editor:focus-visible { outline-offset: -2px; }
+#editorMirror { top: 0; left: 0; }
+#lineNumbers { flex: none; border-right: 1px solid var(--app-border); }
+body.is-dragging-file #editorWrapper { outline: .15rem dashed #999; outline-offset: -.15rem; }
+
+/* Native dialogs provide focus containment and Escape dismissal without a
+   custom framework. On a short keyboard-open viewport the body scrolls. */
+.app-dialog {
+  width: min(24rem, calc(100% - 1.5rem));
+  max-height: calc(var(--sopte-viewport-height, 100dvh) - 1.5rem);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  background: #fff;
+  color: #202124;
+  box-shadow: 0 .5rem 2rem rgb(0 0 0 / 14%);
+  font: 1rem/1.45 system-ui, sans-serif;
+}
+.app-dialog::backdrop { background: rgb(0 0 0 / 24%); }
+.dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .5rem .75rem .5rem 1rem;
+  border-bottom: 1px solid var(--app-border);
+}
+.dialog-heading h2 { margin: 0; font-size: 1.125rem; }
+.close-btn {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: 1.5rem/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.dialog-body { padding: 1rem; }
+/* File commands are full-width rows, not a second toolbar. Shortcuts are
+   supplementary hints and are hidden on touch-first devices. */
+.file-commands { display: grid; }
+.file-commands button {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .75rem;
+  min-height: 52px;
+  text-align: left;
+  padding: .5rem 1rem;
+  border: 0;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.file-commands button + button { border-top: 1px solid var(--app-border); }
+.file-commands button:focus-visible { outline-offset: -3px; }
+.command-symbol { font: 1.375rem/1 system-ui, sans-serif; text-align: center; }
+.file-commands kbd { font: .75rem/1.2 system-ui, sans-serif; color: var(--app-muted); }
+@media (pointer: coarse) { .file-commands kbd { display: none; } }
+.file-commands button:hover, .close-btn:hover { background: #f3f3f3; }
+.settingsOptions { display: grid; gap: .25rem; }
+.settingsOption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  min-height: 44px;
+  padding-block: .25rem;
+}
+.settingsOption label { flex: 1; }
+.settingsOption input[type="checkbox"] { width: 24px; height: 24px; flex: none; accent-color: #202124; cursor: pointer; }
+.settingsOption select { min-width: 0; max-width: 100%; min-height: 44px; font: inherit; }
+.font-size-controls { display: flex; align-items: center; gap: .25rem; }
+.font-size-controls button {
+  min-width: 44px; min-height: 44px; border: 1px solid var(--app-border);
+  border-radius: 5px; background: #fff; color: inherit; font: 1.25rem/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.font-size-controls button:disabled { opacity: .35; cursor: default; }
+.font-size-controls output { min-width: 3rem; text-align: center; font-variant-numeric: tabular-nums; }
+.settingsOption:has(select) { flex-wrap: wrap; }
+#aboutSopte, .website-navigation { padding: .875rem 1rem; border-top: 1px solid var(--app-border); font-size: .875rem; overflow-wrap: anywhere; }
+#aboutSopte summary { min-height: 44px; display: list-item; cursor: pointer; font-size: 1rem; font-weight: 600; padding-block: .5rem; }
+#aboutSopte p { margin: .35rem 0; color: var(--app-muted); }
+.website-navigation summary { min-height: 44px; cursor: pointer; }
+.website-navigation a { display: inline-flex; align-items: center; min-height: 44px; }
+.website-links { display: flex; flex-wrap: wrap; gap: 0 .875rem; }
+
+/* Statistics take up space only when explicitly enabled. Operational messages
+   are a small non-interactive overlay; they do not reflow the document. */
+.sopte-status-bar { flex: none; font-size: .75rem; }
+.editorStatus { padding: .25rem .75rem; border-top: 1px solid var(--app-border); color: var(--app-muted); overflow-wrap: anywhere; }
+.editorStatus[hidden], #dirtyIndicator[hidden], #lineNumbers[hidden] { display: none; }
+#appStatus {
+  position: absolute;
+  right: max(.5rem, env(safe-area-inset-right));
+  bottom: max(.5rem, env(safe-area-inset-bottom));
+  z-index: 2;
+  max-width: calc(100% - 1rem);
+  padding: .45rem .7rem;
+  background: #202124;
+  color: #fff;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+#appStatus.is-visible { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { #appStatus { transition: none; } }
