@@ -1,5 +1,5 @@
 /**
- * SOPTE application layout, v20261218.01.29.
+ * SOPTE application layout, v20261218.01.40.
  *
  * The website owns base typography, link appearance, and accessibility rules.
  * This file owns only the text editor workspace. Unlike a portfolio article,
@@ -77,16 +77,9 @@
   font: 1rem/1.25 system-ui, sans-serif;
   text-overflow: ellipsis;
 }
+#fileName:focus { box-shadow: inset 0 -1px var(--app-muted); }
 #fileName:focus-visible { outline-offset: -2px; }
 #dirtyIndicator { font: 1rem/1 system-ui, sans-serif; color: #202124; }
-.filename-edit {
-  display: grid;
-  place-items: center;
-  min-width: 44px;
-  min-height: 44px;
-  cursor: text;
-  color: var(--app-muted);
-}
 .app-actions { display: flex; align-items: center; flex: none; gap: .15rem; }
 .app-action {
   display: flex;
@@ -106,8 +99,18 @@
   font-size: .6875rem;
   line-height: 1.15;
 }
-/* Text presentation selector on the gear requests a monochrome glyph.
-   Font fallbacks vary across devices; visible labels remain authoritative. */
+/* Shared Settings gear from Mind Your Digits. It follows the button's
+   foreground color and keeps its own aspect ratio and stroke geometry. */
+#settingsBtn svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+@media (min-width: 600px) {
+  #settingsBtn svg { width: 26px; height: 26px; }
+}
+
+/* File retains its Unicode menu symbol. */
 .action-symbol {
   font: 1.5rem/1 system-ui, "Segoe UI Symbol", sans-serif;
   font-variant-emoji: text;
@@ -117,6 +120,7 @@
 
 /* ===== Editor layout ===== */
 .sopte-editor-area {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -128,6 +132,7 @@
 
 /* ===== Editor + Line Numbers ===== */
 #editorWrapper {
+  min-width: 0;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -146,6 +151,9 @@
 
 /* Textarea */
 #editor {
+  width: 0;
+  color: #202124;
+  min-height: 0;
   flex: 1;
   min-width: 0;
   border: none;
@@ -158,6 +166,12 @@
 
 /* Gutter */
 #lineNumbers {
+  /* JS reserves exactly enough digits before measuring the textarea.
+     Keep padding outside that width. Newlines separate rows in one text node. */
+  box-sizing: content-box;
+  white-space: pre;
+  flex: none;
+  border-right: 1px solid var(--app-border);
   background: #f0f0f0;
   color: #666;
   text-align: right;
@@ -172,24 +186,19 @@
 
 /* Hidden mirror for wrapped-line measurement */
 #editorMirror {
+  top: 0;
+  left: -99999px;
   position: absolute;
   visibility: hidden;
   pointer-events: none;
   white-space: pre-wrap;      /* synced further in JS when wrap toggles */
   overflow-wrap: break-word;
   word-break: normal;
-  box-sizing: border-box;     /* width/padding/borders are synced in JS */
+  box-sizing: border-box;     /* JS matches client width and padding */
 }
 
 
-/* The existing wrap-aware gutter relies on identical font metrics in the
-   textarea, gutter and measurement mirror. Do not style them independently. */
-.sopte-editor-area { position: relative; min-height: 0; }
-#editorWrapper { min-width: 0; }
-#editor { width: 0; color: #202124; min-height: 0; }
 #editor:focus-visible { outline-offset: -2px; }
-#editorMirror { top: 0; left: 0; }
-#lineNumbers { flex: none; border-right: 1px solid var(--app-border); }
 body.is-dragging-file #editorWrapper { outline: .15rem dashed #999; outline-offset: -.15rem; }
 
 /* Native dialogs provide focus containment and Escape dismissal without a

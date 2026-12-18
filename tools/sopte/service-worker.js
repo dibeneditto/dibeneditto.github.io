@@ -2,164 +2,93 @@
 //
 // Change this when releasing a new version of cached application resources.
 // Old SOPTE caches will be removed by the activate handler.
-const CACHE_VERSION = 'v20261218.01.29';
+const CACHE_VERSION = 'v20261218.01.40';
 
 const CACHE_PREFIX = 'sopte-v';
 const CACHE_NAME = `sopte-${CACHE_VERSION}`;
 
+// Keep application icons beside the editor assets. Refresh the icons
+// together with the manifest because none of these URLs are versioned.
+const ICON_PATHS = ['./assets/icon-192.png', './assets/icon-512.png'];
+
 const APP_SHELL = [
   './',
   './manifest.webmanifest',
-  './icon-192.png',
-  './icon-512.png',
+  ...ICON_PATHS,
   `./assets/sopte.css?v=${CACHE_VERSION}`,
   `./assets/sopte.js?v=${CACHE_VERSION}`,
   '/assets/site.css'
 ];
 
+// Stable URLs need a fresh response when an update installs. In particular,
+// pairing old HTML with a new worker can leave offline asset URLs unmatched.
+function installationRequest(path) {
+  const refresh = path === './' || path === './manifest.webmanifest' || ICON_PATHS.includes(path);
+  if (!refresh) return path;
+  return new Request(new URL(path, self.registration.scope), { cache: 'reload' });
+}
 
-// =========================
-// Install
-// =========================
+async function installRelease() {
+  const cache = await caches.open(CACHE_NAME);
+  await cache.addAll(APP_SHELL.map(installationRequest));
 
-self.addEventListener('install', event => {
+  // Shared site behavior is optional. A failed core asset above must still
+  // reject installation so the last working release remains available.
+  try {
+    await cache.add('/assets/site.js');
+  } catch {
+    // The editor can operate independently of the site navigation script.
+  }
+  await self.skipWaiting();
+}
 
-  event.waitUntil(
-    (async () => {
+async function activateRelease() {
+  // Cache storage is shared by all applications on dibeneditto.com.
+  const keys = await caches.keys();
+  const obsolete = keys.filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME);
+  await Promise.all(obsolete.map(key => caches.delete(key)));
+  await self.clients.claim();
+}
 
-      const cache = await caches.open(CACHE_NAME);
+async function cacheFirst(request, key = request) {
+  const cache = await caches.open(CACHE_NAME);
+  return (await cache.match(key)) || fetch(request);
+}
 
-      // The editor and shared CSS are required for a coherent offline release.
-      // The page URL stays the same between releases. Revalidate it during
-      // installation so a fresh cache cannot inherit stale HTML from the
-      // browser HTTP cache. Versioned assets already have distinct URLs.
-      const shellRequests = APP_SHELL.map(path =>
-        path === './' ? new Request(self.registration.scope, { cache: 'reload' }) : path
-      );
-      await cache.addAll(shellRequests);
+// Shared resources can change outside a SOPTE release. Refresh online,
+// keeping the last good copy when the network fails or returns an error.
+async function sharedAsset(request) {
+  const cache = await caches.open(CACHE_NAME);
+  let response;
+  try {
+    response = await fetch(request);
+  } catch {
+    return (await cache.match(request)) || Response.error();
+  }
+  if (!response.ok) return (await cache.match(request)) || response;
+  try {
+    await cache.put(request, response.clone());
+  } catch {
+    // Storage may be full. The online response is still usable.
+  }
+  return response;
+}
 
-      // Shared site behavior is optional for the editor itself; a missing
-      // site.js must not prevent offline installation.
-      try { await cache.add('/assets/site.js'); } catch {}
-
-      // Activate this service worker as soon as installation succeeds.
-      await self.skipWaiting();
-
-    })()
-  );
-
-});
-
-
-// =========================
-// Activate
-// =========================
-
-self.addEventListener('activate', event => {
-
-  event.waitUntil(
-    (async () => {
-
-      const keys = await caches.keys();
-
-      // Delete only old SOPTE caches.
-      //
-      // Do not delete unrelated caches belonging to other tools or pages
-      // hosted on dibeneditto.com.
-      await Promise.all(
-        keys
-          .filter(key =>
-            key.startsWith(CACHE_PREFIX) &&
-            key !== CACHE_NAME
-          )
-          .map(key => caches.delete(key))
-      );
-
-      // Immediately control already-open SOPTE pages.
-      await self.clients.claim();
-
-    })()
-  );
-
-});
-
-
-// =========================
-// Fetch
-// =========================
-
+self.addEventListener('install', event => event.waitUntil(installRelease()));
+self.addEventListener('activate', event => event.waitUntil(activateRelease()));
 self.addEventListener('fetch', event => {
-
-  if (event.request.method !== 'GET') return;
-
-  const url = new URL(event.request.url);
-
-  // Only handle resources from dibeneditto.com itself.
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-
-  // Navigation requests:
-  //
-  // Serve the matching cached release first. The browser checks for a new
-  // service worker on subsequent navigations.
-  //
-  // This also handles:
-  //     ./?file-handler=1
-  //
-  // when Windows launches SOPTE while offline.
-  if (event.request.mode === 'navigate') {
+  if (request.mode === 'navigate') {
+    // File-handler launches include a query string but use the same editor.
     if (!url.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
-
-    event.respondWith(
-      (async () => {
-
-        const cache = await caches.open(CACHE_NAME);
-
-        // Return the matching HTML and versioned assets from the same release.
-        // The browser's service-worker update check installs future releases.
-        const cached = await cache.match('./');
-        return cached || fetch(event.request);
-
-      })()
-    );
-
-    return;
-
+    event.respondWith(cacheFirst(request, './'));
+  } else if (url.pathname === '/assets/site.css' || url.pathname === '/assets/site.js') {
+    event.respondWith(sharedAsset(request));
+  } else {
+    event.respondWith(cacheFirst(request));
   }
-
-
-  // Shared site assets are not versioned by SOPTE. Refresh them while online
-  // so the editor follows the current site design; keep the last good copy
-  // for offline use. This does not update other tools' caches.
-  if (url.pathname === '/assets/site.css' || url.pathname === '/assets/site.js') {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE_NAME);
-      try {
-        const response = await fetch(event.request);
-        if (response.ok) {
-          await cache.put(event.request, response.clone());
-          return response;
-        }
-        return (await cache.match(event.request)) || response;
-      } catch {
-        return (await cache.match(event.request)) || Response.error();
-      }
-    })());
-    return;
-  }
-
-  // Static application files:
-  // use the current SOPTE cache when possible.
-  event.respondWith(
-    (async () => {
-
-      const cache = await caches.open(CACHE_NAME);
-
-      const cached = await cache.match(event.request);
-
-      return cached || fetch(event.request);
-
-    })()
-  );
-
 });

@@ -1,5 +1,5 @@
 /**
- * SOPTE — Simple Offline Plain Text Editor, version v20261218.01.29
+ * SOPTE — Simple Offline Plain Text Editor, version v20261218.01.40
  *
  * Architecture: vanilla browser JavaScript, no dependencies. This file owns
  * only the editor; site navigation and typography belong to the shared site.
@@ -7,7 +7,7 @@
  * Maintenance map:
  *  1. DOM references, document state, metadata and status messages
  *  2. File names, local file permissions, file loading and PWA launches
- *  3. Line endings, caret metrics, and per-tab document recovery
+ *  3. Line endings, character counts, and per-tab document recovery
  *  4. File commands, shortcuts, persistent UI preferences and line endings
  *  5. Wrap-aware gutter, clipboard, editor events, and drag/drop
  *  6. Startup, settings dialog, launch queue and service worker registration
@@ -18,80 +18,80 @@
 (() => {
   'use strict';
 
-  // --- DOM element references ---
-  // Grab references to key UI elements in the page so we can control them with JS.
-  const editor     = document.getElementById('editor');      // main <textarea>
-  const newBtn     = document.getElementById('newBtn');      // "New File" button
-  const openBtn    = document.getElementById('openBtn');     // "Open File" button
-  const saveBtn    = document.getElementById('saveBtn');     // "Save File" button
-  const saveAsBtn  = document.getElementById('saveAsBtn');   // "Save File As" button
-  const fileNameInput = document.getElementById('fileName');    // editable current filename field
-  const appStatus  = document.getElementById('appStatus');   // live app status message
-  const fileInput     = document.getElementById('fileInput');   // hidden <input type=file>
-  const spellcheckCheckbox     = document.getElementById('spellcheck');       // spellcheck toggle checkbox
-  const lineWrapCheckbox      = document.getElementById('linewrap');         // line-wrap toggle checkbox
-  const showLineNumbersCheckbox = document.getElementById('showLineNumbers');
-  const fontSizeDecreaseButton = document.getElementById('fontSizeDecrease');
-  const fontSizeIncreaseButton = document.getElementById('fontSizeIncrease');
-  const fontSizeValue = document.getElementById('fontSizeValue');
-  const showStatisticsCheckbox = document.getElementById('showStatusInfo');  // footer editor-metrics visibility toggle
-  const editorStatus = document.querySelector('.editorStatus');   // footer editor metrics group
-  const eolSelect    = document.getElementById('eolSelect');       // dropdown for line-ending style
-  const statusText   = document.getElementById('statusText');      // footer status bar text
-  const dirtyIndicator = document.getElementById('dirtyIndicator'); // unsaved document indicator
-  const versionText  = document.getElementById('versionText');     // Settings → About version
+  // The deferred script runs after the markup is parsed. Keep all required
+  // elements here so a change to an HTML id has one matching binding.
+  const byId = id => document.getElementById(id);
+  const editor = byId('editor');
+  const lineNumbers = byId('lineNumbers');
+  const mirror = byId('editorMirror');
+  const fileNameInput = byId('fileName');
+  const dirtyIndicator = byId('dirtyIndicator');
+  const editorStatus = document.querySelector('.editorStatus');
+  const statusText = byId('statusText');
+  const appStatus = byId('appStatus');
+  const versionText = byId('versionText');
 
+  const fileMenuButton = byId('fileMenuBtn');
+  const fileDialog = byId('fileDialog');
+  const newBtn = byId('newBtn');
+  const openBtn = byId('openBtn');
+  const saveBtn = byId('saveBtn');
+  const saveAsBtn = byId('saveAsBtn');
+  const fileInput = byId('fileInput');
 
-  // --- State variables ---
-  // Handle to the real local file selected through the File System Access API.
-  //
-  // Important:
-  // - lastName only stores the filename as text.
-  // - currentFileHandle stores permission/path access to the actual file.
-  // - Without this handle, the browser cannot overwrite the original local file.
+  const settingsButton = byId('settingsBtn');
+  const settingsDialog = byId('settingsDialog');
+  const eolSelect = byId('eolSelect');
+  const fontSizeDecreaseButton = byId('fontSizeDecrease');
+  const fontSizeIncreaseButton = byId('fontSizeIncrease');
+  const fontSizeValue = byId('fontSizeValue');
+
+  // These keys are also the persistent names used in previous releases.
+  // Reuse the mapping for validation, rendering and change listeners.
+  const checkboxControls = {
+    spellcheck: byId('spellcheck'),
+    lineWrap: byId('linewrap'),
+    showStatistics: byId('showStatusInfo'),
+    showLineNumbers: byId('showLineNumbers')
+  };
+
+  const UNTITLED = 'untitled.txt';
+  const LINE_ENDINGS = ['lf', 'crlf', 'cr'];
+
+  // A name is a suggestion for Save As. Only a browser-supplied handle
+  // authorizes writing back to a specific file.
+  let documentName = UNTITLED;
   let currentFileHandle = null;
+  let saveInProgress = false;
 
-  // Name of the current file.
-  // Used for status, snapshots, and suggested filename when doing Save As / first save.
-  let lastName = 'untitled.txt';
+  // An async write can finish after New or Open. A generation number
+  // distinguishes documents even if both happen to have the same name.
+  let documentId = 0;
 
-  // Last editor value that was successfully saved.
-  // Used by isDirty() and beforeunload warning logic.
-  //
-  // This may be set to null after restoring an unsaved recovery snapshot
-  // so the restored text still counts as dirty until it is saved or discarded.
-  let lastSavedValue = '';
-  let lastSavedName = 'untitled.txt';
-  let lastSavedEol = 'crlf';
+  // Retain the editor's representation of saved content. The disk version
+  // can have different line endings. Recovery deliberately keeps only the
+  // length of the old text and never serializes the writable file handle.
+  let baseline = { text: '', name: UNTITLED, eol: 'crlf' };
 
-  // When a restored dirty recovery snapshot needs lastSavedValue = null,
-  // keep the prior saved buffer length here so future empty dirty snapshots
-  // can still be distinguished from meaningless blank recovery copies.
-  let recoverySavedTextLength = null;
+  function recordSavedState(text, name, eol) {
+    baseline = { text, name, eol };
+  }
 
+  function metadataChanged() {
+    return documentName !== baseline.name || eolSelect.value !== baseline.eol;
+  }
 
-  // --- Helpers ---
-  // Returns true if there are unsaved edits in the editor buffer.
   function isDirty() {
-
-    // A renamed document or changed line-ending format also needs saving.
-    // A filename is only a suggestion until a new destination is selected.
-    return editor.value !== lastSavedValue || lastName !== lastSavedName ||
-      eolSelect.value !== lastSavedEol;
-
+    // A restored draft has a null baseline. Even a completely emptied
+    // document must remain unsaved until the user saves or discards it.
+    return editor.value !== baseline.text || metadataChanged();
   }
 
-
-  // Moves caret to the start of the textarea, scrolls back to top,
-  // and focuses the editor (used after file open/load/new).
-  function focusAtStart(el) {
-
-    try { el.setSelectionRange(0, 0); } catch {} // safe caret move
-
-    el.scrollTop = 0;  // make sure scroll is at the top
-    el.focus();        // focus the editor so user can type immediately
+  function focusAtStart() {
+    editor.setSelectionRange(0, 0);
+    editor.scrollTop = 0;
+    editor.focus();
   }
-
 
   // =========================
   // Metadata helpers
@@ -103,13 +103,11 @@
     return el ? el.content : fallback;
   }
 
-
   // About uses the full release identifier from HTML. Its date is already
   // embedded, so appending the modified date would show the same date twice.
   function updateVersionText() {
     if (versionText) versionText.textContent = getMetaContent('version', '').trim();
   }
-
 
   // =========================
   // App status helpers
@@ -151,7 +149,6 @@
     }, visibleMs);
   }
 
-
   // =========================
   // File name field helpers
   // =========================
@@ -160,25 +157,21 @@
   //
   // This does not create directories or accept paths. It only keeps a filename.
   function cleanSuggestedFileName(name) {
-    const fallback = 'untitled.txt';
-
-    const cleaned = String(name || fallback)
+    const cleaned = String(name || UNTITLED)
       .trim()
       .replace(/[\\/:*?"<>|\x00-\x1F]/g, '_') // Windows/path/control-invalid chars
       .slice(0, 240);
 
-    return cleaned || fallback;
+    return cleaned || UNTITLED;
   }
 
-
-  // Update the visible File Name input from lastName.
+  // Update the visible File Name input from documentName.
   function syncFileNameInput() {
-    fileNameInput.value = cleanSuggestedFileName(lastName);
+    fileNameInput.value = cleanSuggestedFileName(documentName);
     updateDocumentIdentity();
   }
 
-
-  // Commit the File Name input back into lastName.
+  // Commit the File Name input back into documentName.
   //
   // If the user manually changes the filename, we clear currentFileHandle.
   // That prevents a dangerous mismatch where the input says one filename
@@ -190,8 +183,8 @@
       fileNameInput.value = nextName;
     }
 
-    if (nextName !== lastName) {
-      lastName = nextName;
+    if (nextName !== documentName) {
+      documentName = nextName;
       updateDocumentIdentity();
       currentFileHandle = null;
       scheduleAutosave();
@@ -201,7 +194,6 @@
 
     return false;
   }
-
 
   // When the user finishes editing the File Name field, treat that as a
   // rename/save-as intent. The next Save File will ask where to save.
@@ -219,7 +211,6 @@
     }
   });
 
-
   // =========================
   // Local File System helpers
   // =========================
@@ -235,7 +226,6 @@
       'showSaveFilePicker' in window
     );
   }
-
 
   // File type filters shared by Open and Save As.
   //
@@ -262,7 +252,6 @@
     }
   ];
 
-
   // Options used only when opening an existing file.
   //
   // multiple belongs here because showOpenFilePicker() can technically
@@ -278,7 +267,6 @@
     multiple: false
   };
 
-
   // Options used only when choosing where to save a new file.
   //
   // Do not include multiple here. showSaveFilePicker() saves one file.
@@ -289,7 +277,6 @@
     // This matters for extensionless files or uncommon text formats.
     excludeAcceptAllOption: false
   };
-
 
   // Ask the browser whether we already have permission to read/write this file.
   // If not, request permission from the user.
@@ -312,7 +299,6 @@
     return false;
   }
 
-
   // Write text to an existing file handle.
   //
   // This is the real "Save" behavior.
@@ -328,7 +314,6 @@
     await writable.close();
   }
 
-
   // Old fallback save behavior.
   //
   // This does NOT overwrite the original file.
@@ -340,7 +325,7 @@
 
     const a = document.createElement('a');
     a.href = url;
-    a.download = filename || 'untitled.txt';
+    a.download = filename || UNTITLED;
 
     document.body.appendChild(a);
     a.click();
@@ -349,38 +334,61 @@
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
-
-  // Centralized file-load routine.
-  //
-  // This avoids duplicating the same editor setup logic between:
-  // - modern File System Access open
-  // - old file input fallback open
-  function loadTextIntoEditor(text, fileName) {
+  // New, Open and Restore switch all document state together. If a read
+  // fails, the previous text, handle and recovery draft remain intact.
+  function replaceDocument({ text, name, eol, handle = null, recovery = null }) {
+    documentId++;
+    currentFileHandle = handle;
+    documentName = cleanSuggestedFileName(name);
     editor.value = text;
-    lastName = cleanSuggestedFileName(fileName || 'untitled.txt');
-    syncFileNameInput();
-    lastSavedValue = editor.value;
-    recoverySavedTextLength = null;
+    eolSelect.value = eol;
 
-    // Detect if the file uses one consistent line-ending style.
-    // If mixed, leave the dropdown alone so the user can decide.
-    const { kinds } = detectMixedEOLKinds(text);
-
-    if (kinds === 1) {
-      const detected = detectEOL(text);
-
-      eolSelect.value =
-        detected === 'Windows (CR LF)' ? 'crlf' :
-        detected === 'Macintosh (CR)' ? 'cr' :
-        'lf';
+    if (recovery) {
+      baseline = {
+        text: null,
+        name: documentName,
+        eol,
+        savedTextLength: recovery.savedTextLength,
+        metadataDirty: recovery.metadataDirty === true
+      };
+    } else {
+      recordSavedState(editor.value, documentName, eol);
+      clearCurrentDraft();
     }
 
-    lastSavedName = lastName;
-    lastSavedEol = eolSelect.value;
+    fileNameInput.value = documentName;
     updateStatus();
-    focusAtStart(editor);
+    focusAtStart();
     updateLineNumbers();
-    scheduleAutosave();
+  }
+
+  // A native picker, a drop or an installed app launch may supply a handle.
+  // A plain browser file input can only supply a readable File.
+  async function openDocument({ handle = null, file = null }) {
+    const originalId = documentId;
+    const originalText = editor.value;
+    const originalName = documentName;
+    const originalEol = eolSelect.value;
+    const source = file ?? await handle.getFile();
+    const text = await source.text();
+
+    if (documentId !== originalId) return false;
+    const edited = editor.value !== originalText || documentName !== originalName ||
+      eolSelect.value !== originalEol;
+    if (edited && !confirm('The document changed while opening. Discard those changes?')) {
+      return false;
+    }
+
+    // Detect line endings before assigning to the textarea, which normalizes
+    // newlines to LF. Mixed and single-line files retain the current choice.
+    replaceDocument({
+      text,
+      name: source.name,
+      eol: detectLineEnding(text) ?? eolSelect.value,
+      handle
+    });
+
+    return true;
   }
 
   // =========================
@@ -394,7 +402,6 @@
   // the file Windows is launching SOPTE to open.
   const isFileHandlerLaunch =
     new URLSearchParams(window.location.search).has('file-handler');
-
 
   // Open a file delivered to SOPTE through the installed PWA file handler.
   async function handlePwaFileLaunch(launchParams) {
@@ -419,15 +426,7 @@
 
     try {
 
-      // Keep the actual local filesystem handle so Save File can write back
-      // to the same file that Windows launched SOPTE with.
-      currentFileHandle = handle;
-
-      const file = await handle.getFile();
-      const text = await file.text();
-
-      loadTextIntoEditor(text, file.name);
-
+      if (!await openDocument({ handle })) return;
       showAppStatus('File opened from Windows');
 
       // Remove the internal file-handler marker from the visible URL.
@@ -441,48 +440,37 @@
 
       console.error(err);
 
-      currentFileHandle = null;
-
       showAppStatus('Could not open file.');
       alert('Could not open file.');
 
     }
   }
 
-
-  // --- EOL (End Of Line) helpers ---
+  // Line endings
   // Text files use different newline characters depending on the OS:
   //   Windows: "\r\n" (carriage return + line feed)
   //   Old MacOS (pre-OSX): "\r" (carriage return only)
   //   Unix/Linux/macOS: "\n" (line feed only)
   // These helpers let us detect and convert between them consistently.
 
+  // Scan without copying the entire file. Consume a CRLF pair together,
+  // otherwise every Windows file would look like a mixed-ending document.
+  function detectLineEnding(text) {
+    let detected = null;
+    for (let index = 0; index < text.length; index++) {
+      const character = text[index];
+      if (character !== '\r' && character !== '\n') continue;
 
-  // Detects the *first* newline style found in a given text.
-  function detectEOL(text) {
-
-    if (/\r\n/.test(text)) return 'Windows (CR LF)';  // found CRLF pairs
-    if (/\r/.test(text))   return 'Macintosh (CR)';   // found standalone CRs
-    if (/\n/.test(text))   return 'Unix (LF)';        // found LF
-
-    return 'Unix (LF)';    // fallback if no newlines at all
+      let style = character === '\n' ? 'lf' : 'cr';
+      if (character === '\r' && text[index + 1] === '\n') {
+        style = 'crlf';
+        index++;
+      }
+      if (detected && detected !== style) return null;
+      detected = style;
+    }
+    return detected;
   }
-
-
-  // Detects if a text buffer has a mix of newline kinds.
-  function detectMixedEOLKinds(text) {
-
-    const hasCRLF = /\r\n/.test(text);              // check for Windows style
-    const noCRLF = text.replace(/\r\n/g, '');       // strip CRLF to avoid double-counting
-    const hasCR  = /\r/.test(noCRLF);               // check for classic Mac style
-    const hasLF  = /\n/.test(noCRLF);               // check for Unix style
-
-    // Count how many distinct types exist in the text
-    const kinds = (hasCRLF ? 1 : 0) + (hasCR ? 1 : 0) + (hasLF ? 1 : 0);
-
-    return { hasCRLF, hasCR, hasLF, kinds };        // return detailed breakdown
-  }
-
 
   // Normalize all line endings in a given text to a specific style.
   function normalizeEOL(text, style) {
@@ -497,75 +485,17 @@
     return text; // if style is invalid, leave text unchanged
   }
 
-
   // =========================
-  // Caret (cursor) helpers
-  // =========================
-
-  // Find the caret index (character position) based on which end of the selection is "active".
-  // - If user selected backwards (Shift+ArrowUp), caret is at selectionStart.
-  // - If forwards (normal typing/selection), caret is at selectionEnd.
-  // - If neither, default to the end of the selection or buffer.
-  function activeCaretIndex(el) {
-    try {
-      const { selectionStart, selectionEnd, selectionDirection } = el;
-      if (selectionDirection === 'backward') return selectionStart;
-      if (selectionDirection === 'forward')  return selectionEnd;
-      return selectionEnd ?? selectionStart ?? el.value.length;
-    } catch {
-      // If selection APIs not available, fallback: caret is at end
-      return el.value.length;
-    }
-  }
-
-  // Given a caret index, compute:
-  // - line number
-  // - column number
-  // - absolute position (1-based)
-  //
-  // Avoid text.slice(...).split(...) here. After Ctrl+A on a very large
-  // document, the caret/selection can be at the end of the buffer. Splitting
-  // the whole buffer just to update the footer can allocate a huge array and
-  // make the editor status appear stale after the user deletes everything.
-  function computeCaretMetrics(text, caretIndex) {
-    const limit = Math.max(0, Math.min(caretIndex ?? text.length, text.length));
-
-    let lineNo = 1;
-    let colNo = 1;
-
-    for (let i = 0; i < limit; i++) {
-      const code = text.charCodeAt(i);
-
-      if (code === 13) { // CR
-        lineNo++;
-        colNo = 1;
-
-        // Treat CRLF as one newline.
-        if (text.charCodeAt(i + 1) === 10 && i + 1 < limit) i++;
-      } else if (code === 10) { // LF
-        lineNo++;
-        colNo = 1;
-      } else {
-        colNo++;
-      }
-    }
-
-    return { lineNo, colNo, pos: limit + 1 };
-  }
-
-
-  // =========================
-  // Status bar updater
+  // Document identity and optional character count
   // =========================
 
-  // The filename and unsaved indicator are always current, even when the
-  // expensive character/line statistics are disabled. Keep this lightweight.
+  // Renaming and format changes only need the inexpensive dirty check.
   function updateDocumentIdentity() {
-    fileNameInput.title = lastName;
+    fileNameInput.title = documentName;
     dirtyIndicator.hidden = !isDirty();
   }
 
-  // Recompute optional document stats and caret metrics when requested.
+  // Caret movement alone never changes the count. Refresh on text changes only.
   function updateStatus() {
     updateDocumentIdentity();
     // Statistics are optional; avoid calculating them on every keystroke
@@ -573,299 +503,208 @@
     if (editorStatus.hidden) return;
     // Count Unicode code points rather than UTF-16 code units, so a single
     // supplementary-plane symbol (for example an emoji) counts once.
-    const characterCount = Array.from(editor.value).length;
+    // Iteration avoids allocating an array proportional to the file size.
+    let characterCount = 0;
+    for (const character of editor.value) characterCount++;
     statusText.textContent = `${characterCount.toLocaleString()} ${characterCount === 1 ? 'character' : 'characters'}`;
   }
 
-  // Helper to sync the EOL dropdown to whatever we detect in the file
-  function setSelectFromDetected(text) {
-    const detected = detectEOL(text);
-    if (detected === 'Windows (CR LF)') eolSelect.value = 'crlf';
-    else if (detected === 'Macintosh (CR)') eolSelect.value = 'cr';
-    else eolSelect.value = 'lf';
+  // =========================
+  // Per-tab draft recovery
+  // =========================
+
+  // Each load owns a separate draft. Keep the original key format and the
+  // six-entry index so an upgrade can find drafts written by older releases.
+  const TAB_ID = crypto.randomUUID?.() ?? Date.now() + ':' + Math.random().toString(16).slice(2);
+  const SNAP_BASE = 'offline-editor:snapshot:' + location.pathname;
+  const INDEX_KEY = SNAP_BASE + ':index';
+  const INDEX_LIMIT = 6;
+  const AUTOSAVE_DELAY = 400;
+  let autosaveTimer;
+  let storageWarningShown = false;
+  let pendingRestore = null;
+
+  function draftKey(id) {
+    return SNAP_BASE + ':' + id;
   }
 
-
-  // =========================
-  // TAB-SAFE AUTOSAVE / RECOVERY
-  // =========================
-
-  // Unique ID for this browser tab.
-  // - Prefer crypto.randomUUID() if available.
-  // - Fallback: timestamp + random hex string.
-  const TAB_ID = (crypto.randomUUID ? crypto.randomUUID() :
-                 (Date.now() + ':' + Math.random().toString(16).slice(2)));
-
-  // Keys used in localStorage
-  const SNAP_BASE  = 'offline-editor:snapshot:' + location.pathname; // scope snapshots by URL path
-  const SNAP_KEY   = `${SNAP_BASE}:${TAB_ID}`;                       // per-tab snapshot key
-  const INDEX_KEY  = `${SNAP_BASE}:index`;                           // shared index of all tabs
-  const INDEX_LIMIT = 6;                                             // keep only N most recent snapshots
-
-  // ----- Index helpers -----
-
-  // Read the index of snapshots from localStorage
-  function readIndex() {
+  // A failed read must not look like a successful read of an empty index
+  // during a write. Propagate storage errors and tolerate malformed JSON.
+  function parseRecord(raw) {
     try {
-      const raw = localStorage.getItem(INDEX_KEY);
-      const idx = raw ? JSON.parse(raw) : {};
-      return (idx && typeof idx === 'object') ? idx : {};
+      const value = JSON.parse(raw);
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
     } catch {
-      return {};
+      return null;
     }
   }
 
-  // Write the index back, with optional mutation logic
-  function writeIndex(mutator) {
-    const idx = readIndex();
-    const next = mutator(idx) || idx;
-
-    // Sort by timestamp, newest first
-    const entries = Object.entries(next)
-      .sort((a,b) => (b[1]?.ts||0) - (a[1]?.ts||0));
-
-    // Keep only the most recent INDEX_LIMIT entries
-    const pruned = Object.fromEntries(entries.slice(0, INDEX_LIMIT));
-
-    try { localStorage.setItem(INDEX_KEY, JSON.stringify(pruned)); } catch {}
+  function readIndex() {
+    return parseRecord(localStorage.getItem(INDEX_KEY)) ?? {};
   }
-  // ----- Snapshot helpers -----
 
-  // Capture current editor state into a snapshot object
-  function snapshot() {
-    const dirty = isDirty();
-    const savedTextLength =
-      (typeof lastSavedValue === 'string') ? lastSavedValue.length : recoverySavedTextLength;
+  function newestFirst(index) {
+    return Object.entries(index)
+      .filter(([id]) => id && id !== 'index')
+      .sort(([, left], [, right]) => (right?.ts || 0) - (left?.ts || 0));
+  }
 
+  function writeIndex(index) {
+    const recent = newestFirst(index).slice(0, INDEX_LIMIT);
+    if (recent.length) {
+      localStorage.setItem(INDEX_KEY, JSON.stringify(Object.fromEntries(recent)));
+    } else {
+      localStorage.removeItem(INDEX_KEY);
+    }
+  }
+
+  function warnAboutRecovery() {
+    if (storageWarningShown) return;
+    storageWarningShown = true;
+    showAppStatus('Recovery storage unavailable. Save your file before closing.', 8000);
+  }
+
+  // The restore prompt can stay open while another tab edits its draft.
+  // Check the stored copy again before consuming or discarding it.
+  function removeDraft(id, expectedRaw) {
+    const key = draftKey(id);
+    const raw = localStorage.getItem(key);
+    if (expectedRaw !== undefined && expectedRaw !== raw) return;
+    if (raw === null) return;
+    localStorage.removeItem(key);
+    const index = readIndex();
+    if (Object.hasOwn(index, id)) {
+      delete index[id];
+      writeIndex(index);
+    }
+  }
+
+  function finishRestore() {
+    if (!pendingRestore) return;
+    removeDraft(pendingRestore.id, pendingRestore.raw);
+    pendingRestore = null;
+  }
+
+  function clearCurrentDraft() {
+    clearTimeout(autosaveTimer);
+    try {
+      removeDraft(TAB_ID);
+      // Explicitly saving or discarding a recovered document also retires
+      // its old copy if a previous attempt to transfer it ran out of space.
+      finishRestore();
+    } catch {
+      // An unavailable store must never prevent New, Open or Save.
+    }
+  }
+
+  function captureDraft() {
     return {
       text: editor.value,
-      eol: eolSelect.value,                      // 'lf' | 'crlf' | 'cr'
-      name: lastName,
+      eol: eolSelect.value,
+      name: documentName,
       ts: Date.now(),
       tab: TAB_ID,
-      dirty,                                     // true if unsaved changes
-      metadataDirty: lastName !== lastSavedName || eolSelect.value !== lastSavedEol,
-      savedTextLength                            // prior saved buffer length, if known
+      dirty: true,
+      metadataDirty: metadataChanged() || baseline.metadataDirty === true,
+      savedTextLength: baseline.text?.length ?? baseline.savedTextLength ?? null
     };
   }
 
-  let autosaveTimer = null;
+  function flushRecovery() {
+    clearTimeout(autosaveTimer);
+    if (!isDirty()) {
+      clearCurrentDraft();
+      return true;
+    }
 
-  // Schedule autosave after a short idle period
+    try {
+      const draft = captureDraft();
+      const index = readIndex();
+      // Publish the payload before its index entry. A restore is complete
+      // only after both writes succeed. If either fails, the original copy
+      // remains available and the next edit can retry the transfer.
+      localStorage.setItem(draftKey(TAB_ID), JSON.stringify(draft));
+      index[TAB_ID] = { ts: draft.ts, name: draft.name };
+      writeIndex(index);
+      finishRestore();
+      storageWarningShown = false;
+      return true;
+    } catch {
+      warnAboutRecovery();
+      return false;
+    }
+  }
+
   function scheduleAutosave() {
     clearTimeout(autosaveTimer);
-    if (document.visibilityState !== 'visible') return; // only save if tab is visible
-    autosaveTimer = setTimeout(persistSnapshot, 400);   // debounce ~0.4s
+    if (document.visibilityState === 'hidden') {
+      flushRecovery();
+    } else {
+      autosaveTimer = setTimeout(flushRecovery, AUTOSAVE_DELAY);
+    }
   }
 
-  // Actually write snapshot to localStorage
-  function persistSnapshot() {
-    const snap = snapshot();
-    try {
-      // Save full snapshot under this tab’s key
-      localStorage.setItem(SNAP_KEY, JSON.stringify(snap));
-
-      // Update shared index (tab ID → timestamp + filename)
-      writeIndex(idx => {
-        idx[TAB_ID] = { ts: snap.ts, name: snap.name || 'untitled.txt' };
-        return idx;
-      });
-    } catch {}
+  function canRestore(draft) {
+    if (draft?.dirty !== true || typeof draft.text !== 'string') return false;
+    // An empty document may represent a deliberate deletion, a rename or
+    // an output format change. Ignore only meaningless blank snapshots.
+    return draft.text.length > 0 || draft.metadataDirty === true ||
+      (typeof draft.savedTextLength === 'number' && draft.savedTextLength > 0);
   }
 
-  // Build the localStorage key for a snapshot created by a specific tab ID.
-  function snapshotKeyForTab(tabId) {
-    return `${SNAP_BASE}:${tabId}`;
+  function findLatestDraft() {
+    for (const [id] of newestFirst(readIndex())) {
+      const raw = localStorage.getItem(draftKey(id));
+      const draft = parseRecord(raw);
+      if (canRestore(draft)) return { id, raw, draft };
+      // Ignore malformed entries. Retire older clean copies left by
+      // releases that used to save every document, even unchanged files.
+      if (draft?.dirty === false) removeDraft(id, raw);
+    }
+    return null;
   }
 
-
-  // Remove one specific recovery snapshot by tab ID.
-  //
-  // This is used when the user rejects or consumes an old recovery copy
-  // that may not belong to the current TAB_ID after a reload.
-  function clearRecoverySnapshotById(tabId) {
-    if (!tabId) return;
-
-    try { localStorage.removeItem(snapshotKeyForTab(tabId)); } catch {}
-    writeIndex(idx => { delete idx[tabId]; return idx; });
-  }
-
-
-  // Remove this tab’s snapshot from storage (on exit/clean state).
-  function clearSnapshotForThisTab() {
-    clearRecoverySnapshotById(TAB_ID);
-  }
-
-
-  // Attempt to restore unsaved work from snapshots.
   function tryRestoreSnapshot() {
-    let best = null;
-    let bestTabId = null;
-
-    // Search this tab first, then the shared recovery index newest-first.
-    // Clean, missing, or invalid snapshots are discarded and skipped so they
-    // do not block older dirty recovery copies from being offered.
-    const idx = readIndex();
-    const ordered = Object.keys(idx)
-      .sort((a,b) => (idx[b]?.ts||0) - (idx[a]?.ts||0));
-    const candidateIds = [TAB_ID, ...ordered.filter(id => id !== TAB_ID)];
-
-    for (const id of candidateIds) {
-      let snap = null;
-
-      try {
-        const raw = localStorage.getItem(snapshotKeyForTab(id));
-        if (!raw) {
-          if (id !== TAB_ID) clearRecoverySnapshotById(id);
-          continue;
-        }
-
-        snap = JSON.parse(raw);
-      } catch {
-        clearRecoverySnapshotById(id);
-        continue;
+    try {
+      const previous = findLatestDraft();
+      if (!previous) return;
+      const { id, raw, draft } = previous;
+      const when = Number.isFinite(draft.ts) ? new Date(draft.ts).toLocaleString() : 'earlier';
+      if (!confirm(`A previous UNSAVED SESSION was found (${when}). Restore it?`)) {
+        removeDraft(id, raw);
+        showAppStatus('Recovery copy discarded.');
+        return;
       }
 
-      // Invalid snapshots are storage debris. Remove them and keep looking.
-      if (!snap || typeof snap.text !== 'string') {
-        clearRecoverySnapshotById(id);
-        continue;
-      }
-
-      // Clean/saved snapshots should never prompt. Remove them and keep looking
-      // in case an older dirty snapshot is still available.
-      if (snap.dirty !== true) {
-        clearRecoverySnapshotById(id);
-        continue;
-      }
-
-      // Empty dirty snapshots are only useful if they represent a known edit
-      // from a previously non-empty saved buffer. Otherwise they are usually
-      // meaningless blank recovery copies and should not prompt the user.
-      if (snap.text.length === 0) {
-        const hadPriorSavedContent =
-          (typeof snap.savedTextLength === 'number' && snap.savedTextLength > 0);
-
-        if (!hadPriorSavedContent && snap.metadataDirty !== true) {
-          clearRecoverySnapshotById(id);
-          continue;
-        }
-      }
-
-      // A dirty snapshot with empty text can be valid. It may represent an
-      // unsaved edit where the user deleted all content from a non-empty file.
-      best = snap;
-      bestTabId = id;
-      break;
+      pendingRestore = { id, raw };
+      replaceDocument({
+        text: draft.text,
+        name: draft.name,
+        eol: LINE_ENDINGS.includes(draft.eol) ? draft.eol : detectLineEnding(draft.text) ?? 'lf',
+        recovery: draft
+      });
+      if (flushRecovery()) showAppStatus('Unsaved session restored.');
+    } catch {
+      warnAboutRecovery();
     }
-
-    // No dirty recovery snapshot exists.
-    if (!best) return;
-
-    // Prompt user to restore.
-    const when = best.ts ? new Date(best.ts).toLocaleString() : 'earlier';
-    const ok = confirm(`A previous UNSAVED SESSION was found (${when}). Restore it?`);
-
-    // If the user declines the recovery copy, discard that exact old snapshot
-    // so the app does not keep asking about the same abandoned session.
-    if (!ok) {
-      clearRecoverySnapshotById(bestTabId);
-      showAppStatus('Recovery copy discarded.');
-      return;
-    }
-
-    // Restore state into editor.
-    editor.value = best.text;
-    currentFileHandle = null;
-    lastName = cleanSuggestedFileName(best.name || 'untitled.txt');
-    syncFileNameInput();
-
-    if (best.eol === 'lf' || best.eol === 'crlf' || best.eol === 'cr') {
-      eolSelect.value = best.eol;
-    } else {
-      setSelectFromDetected(editor.value);
-    }
-
-    // Recovery restores document state, not application preferences.
-
-    // Preserve dirty state after restore, including the edge case where the
-    // recovered text is empty. Otherwise an empty dirty recovery could look
-    // clean because the startup buffer was also empty.
-    recoverySavedTextLength =
-      (typeof best.savedTextLength === 'number') ? best.savedTextLength : null;
-    lastSavedValue = null;
-
-    // The old snapshot has now been consumed. Remove that exact recovery copy
-    // and immediately re-save the restored dirty state under this tab’s current ID.
-    // This prevents the old snapshot from reappearing after New File or reload.
-    clearRecoverySnapshotById(bestTabId);
-
-    updateStatus();
-    updateLineNumbers();
-    editor.focus();
-    persistSnapshot();
-    showAppStatus('Unsaved session restored.');
   }
 
-
-  // Clean up or preserve recovery snapshot when tab/page is closed.
-  window.addEventListener('pagehide', () => {
-    if (isDirty()) {
-      // Force one final snapshot so very recent edits are not lost
-      // just because the debounce timer had not fired yet.
-      persistSnapshot();
-    } else {
-      // If the document is clean, remove this tab's recovery snapshot.
-      clearSnapshotForThisTab();
-    }
-  });
-
-  // Resume autosaving when tab becomes visible again
+  // Mobile browsers can suspend a background tab before pagehide or before
+  // the debounce expires. Flush on both paths and cancel the pending timer.
+  window.addEventListener('pagehide', flushRecovery);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') scheduleAutosave();
+    if (document.visibilityState === 'hidden') flushRecovery();
   });
 
-
   // =========================
-  // UI actions
+  // File commands and keyboard shortcuts
   // =========================
 
-  // --- New File ---
   newBtn.onclick = () => {
-    if (isDirty()) {
-      // If current text differs from last saved, warn user
-      const ok = confirm('Changes you made may not be saved. New file?');
-      if (!ok) return;
-    }
-
-    // Clear editor content
-    editor.value = '';
-
-    // Clear the file handle so a new blank document does not overwrite
-    // the file that was previously opened.
-    currentFileHandle = null;
-
-    lastName = 'untitled.txt';   // reset filename
-    syncFileNameInput();
-    lastSavedValue = '';         // reset saved buffer
-    recoverySavedTextLength = null;
-
-    // A new document uses the most recently chosen line-ending preference.
-    // Opening an existing file still detects and preserves that file's style.
-    eolSelect.value = defaultLineEnding;
-    editor.value = normalizeEOL(editor.value, defaultLineEnding);
-    lastSavedName = lastName;
-    lastSavedEol = eolSelect.value;
-
-    // Refresh UI + caret, clear autosave snapshot
-    updateStatus();
-    focusAtStart(editor);
-    updateLineNumbers();
-    clearSnapshotForThisTab();
-    scheduleAutosave();
+    if (isDirty() && !confirm('Changes you made may not be saved. New file?')) return;
+    replaceDocument({ text: '', name: UNTITLED, eol: preferences.defaultLineEnding });
     showAppStatus('New file');
   };
-
 
   // --- Open File ---
   openBtn.onclick = async () => {
@@ -881,18 +720,7 @@
       try {
         const [handle] = await window.showOpenFilePicker(openFilePickerOptions);
 
-        // Store the real local file handle.
-        // This is what makes future Save operations save back to the same file.
-        currentFileHandle = handle;
-
-        // Read the file contents from the handle.
-        const file = await currentFileHandle.getFile();
-        const text = await file.text();
-
-        // Load text into the editor and mark it as clean/saved.
-        loadTextIntoEditor(text, file.name);
-        showAppStatus('File opened');
-
+        if (await openDocument({ handle })) showAppStatus('File opened');
       } catch (err) {
         // AbortError usually means the user canceled the picker.
         // That is normal and should not show an error.
@@ -912,222 +740,127 @@
     fileInput.click();
   };
 
-
-  // Handle fallback file selection from the hidden <input type="file">.
-  //
-  // Important:
-  // This does NOT give us a writable file handle.
-  // So Save will fall back to downloading a new file in unsupported browsers.
-  fileInput.onchange = () => {
-    const f = (fileInput.files && fileInput.files[0]) ? fileInput.files[0] : null;
-    if (!f) return;
-
-    f.text().then(text => {
-      // Since this came from <input type="file">, there is no writable file handle.
-      currentFileHandle = null;
-
-      // Load text into the editor and mark it as clean/saved.
-      loadTextIntoEditor(text, f.name);
-      showAppStatus('File opened');
-
-      // Reset the input so the same file can be selected again later.
-      fileInput.value = '';
-
-    }).catch(err => {
-      console.error(err);
+  // Reset even on failure so selecting the same file triggers another read.
+  fileInput.onchange = async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    try {
+      if (await openDocument({ file })) showAppStatus('File opened');
+    } catch (error) {
+      console.error(error);
       showAppStatus('Could not open file.');
       alert('Could not open file.');
-    });
-  };
-
-
-  // --- Save helpers ---
-
-  // Return the text that should be written to disk.
-  //
-  // This keeps the save behavior consistent between:
-  // - Save File
-  // - Save File As
-  // - unsupported-browser download fallback
-  function getFileContentsForSave() {
-    const style = eolSelect.value;
-
-    // Normalize the saved file contents to the selected EOL style.
-    //
-    // Note:
-    // This does not necessarily mean editor.value itself has to be rewritten here.
-    // We save the normalized version to disk while keeping the editor buffer stable.
-    return normalizeEOL(editor.value, style);
-  }
-
-
-  // Mark the current editor state as saved.
-  //
-  // Important:
-  // lastSavedValue should match editor.value, not fileContents,
-  // because fileContents may have normalized EOLs for disk.
-  function markCurrentBufferSaved(message = 'File saved') {
-    lastSavedValue = editor.value;
-    lastSavedName = lastName;
-    lastSavedEol = eolSelect.value;
-    recoverySavedTextLength = null;
-    updateDocumentIdentity();
-    scheduleAutosave();
-    showAppStatus(message);
-  }
-
-
-  // --- Save File ---
-  //
-  // Normal Save behavior:
-  // - If a file handle already exists, write back to that same file.
-  // - If no file handle exists yet, behave like Save File As once.
-  saveBtn.onclick = async () => {
-    commitFileNameInput();
-
-    // Unsupported browser fallback needs contents immediately.
-    if (!supportsFileSystemAccess()) {
-      const fileContents = getFileContentsForSave();
-      downloadFileFallback(lastName || 'untitled.txt', fileContents);
-      markCurrentBufferSaved('File downloaded');
-      return;
-    }
-
-    // If no file handle exists, this is an untitled/new file.
-    if (!currentFileHandle) {
-      await saveFileAs();
-      return;
-    }
-
-    const fileContents = getFileContentsForSave();
-
-    try {
-      const ok = await verifyFilePermission(currentFileHandle, true);
-      if (!ok) {
-        showAppStatus('Permission to save this file was not granted.');
-        alert('Permission to save this file was not granted.');
-        return;
-      }
-
-      await writeToFileHandle(currentFileHandle, fileContents);
-      markCurrentBufferSaved();
-
-    } catch (err) {
-      if (err && err.name !== 'AbortError') {
-        console.error(err);
-        showAppStatus('Could not save file.');
-        alert('Could not save file.');
-      }
+    } finally {
+      fileInput.value = '';
     }
   };
 
-
-  // --- Save File As ---
-  //
-  // Save As behavior:
-  // - Always asks the user for a filename/location.
-  // - Replaces currentFileHandle with the newly chosen file.
-  // - Future Save File clicks write to this new file.
-  async function saveFileAs() {
-    commitFileNameInput();
-
-    const fileContents = getFileContentsForSave();
-
-    // Unsupported browser fallback:
-    // This creates a download. It cannot create a persistent writable handle.
-    if (!supportsFileSystemAccess()) {
-      downloadFileFallback(lastName || 'untitled.txt', fileContents);
-      markCurrentBufferSaved('File downloaded');
+  // Both commands use the same permission, encoding and recovery logic.
+  // Save As always asks for a destination. Save reuses a handle only when
+  // the editor still owns it. A manual rename releases that handle.
+  async function saveDocument({ saveAs = false } = {}) {
+    if (saveInProgress) {
+      showAppStatus('Save in progress. Please wait.');
       return;
     }
+    commitFileNameInput();
+    const id = documentId;
+    const text = editor.value;
+    const name = documentName;
+    const lineEnding = eolSelect.value;
+    const contents = normalizeEOL(text, lineEnding);
+    let target = saveAs ? null : currentFileHandle;
+    const needsPicker = !target;
+    let savedName = name;
+    let message = 'File saved';
 
+    saveInProgress = true;
     try {
-      // Always show the Save As picker.
-      const newFileHandle = await window.showSaveFilePicker({
-        suggestedName: lastName || 'untitled.txt',
-        ...saveFilePickerOptions
-      });
+      if (!supportsFileSystemAccess()) {
+        downloadFileFallback(name, contents);
+        message = 'File downloaded';
+      } else {
+        if (needsPicker) {
+          target = await window.showSaveFilePicker({
+            ...saveFilePickerOptions,
+            suggestedName: name
+          });
+        }
+        if (id !== documentId) return;
+        const allowed = await verifyFilePermission(target, true);
+        if (id !== documentId) return;
+        if (!allowed) {
+          const warning = 'Permission to save this file was not granted.';
+          showAppStatus(warning);
+          alert(warning);
+          return;
+        }
+        await writeToFileHandle(target, contents);
+        if (id !== documentId) return;
 
-      // Make sure we have write permission for the newly chosen file.
-      const ok = await verifyFilePermission(newFileHandle, true);
-      if (!ok) {
-        showAppStatus('Permission to save this file was not granted.');
-        alert('Permission to save this file was not granted.');
-        return;
+        // Save As changes the target only after the write commits. Respect
+        // a later rename even when it occurred during a permission prompt.
+        if (needsPicker) {
+          savedName = cleanSuggestedFileName(target.name || name);
+          if (documentName === name) {
+            currentFileHandle = target;
+            documentName = savedName;
+            syncFileNameInput();
+          }
+          message = 'File saved as ' + savedName;
+        }
       }
 
-      // Write the current editor contents to the newly chosen file.
-      await writeToFileHandle(newFileHandle, fileContents);
-
-      // This is the key Save As behavior:
-      // future Save File clicks now write to the newly chosen file.
-      currentFileHandle = newFileHandle;
-      lastName = cleanSuggestedFileName(currentFileHandle.name || lastName);
-      syncFileNameInput();
-
-      // Mark current editor contents as saved.
-      markCurrentBufferSaved('File saved as ' + lastName);
-
-    } catch (err) {
-      // AbortError usually means the user canceled the picker.
-      if (err && err.name !== 'AbortError') {
-        console.error(err);
-        showAppStatus('Could not save file as.');
-        alert('Could not save file as.');
+      // Typing remains possible during disk I/O. Compare the live buffer
+      // against the exact snapshot written, never against itself.
+      recordSavedState(text, savedName, lineEnding);
+      updateDocumentIdentity();
+      // A failed draft write has its own warning. Do not immediately
+      // cover it with a success message for the earlier disk write.
+      if (flushRecovery()) {
+        showAppStatus(isDirty() ? 'Earlier changes saved. New edits are unsaved.' : message);
       }
+    } catch (error) {
+      if (error?.name === 'AbortError' || id !== documentId) return;
+      console.error(error);
+      const warning = needsPicker ? 'Could not save file as.' : 'Could not save file.';
+      showAppStatus(warning);
+      alert(warning);
+    } finally {
+      saveInProgress = false;
     }
   }
 
+  saveBtn.onclick = () => saveDocument();
+  saveAsBtn.onclick = () => saveDocument({ saveAs: true });
 
-  // Wire the Save File As button.
-  saveAsBtn.onclick = saveFileAs;
+  // Keyboard commands go through their menu buttons to share validation,
+  // dialog dismissal and native file picker behavior. Allow Ctrl+Alt on
+  // platforms that reserve plain Ctrl+N and Ctrl+O for the browser.
+  const shortcuts = new Map([
+    ['n', newBtn],
+    ['o', openBtn],
+    ['s', saveBtn],
+    ['shift+s', saveAsBtn]
+  ]);
 
-  // --- Keyboard shortcuts: New/Open/Save with dual combos ---
-  document.addEventListener('keydown', (e) => {
-    if (e.isComposing || document.getElementById('settingsDialog').open ||
-        document.getElementById('fileDialog').open) return;
+  document.addEventListener('keydown', event => {
+    if (event.isComposing || settingsDialog.open || fileDialog.open) return;
+    if (!event.ctrlKey && !event.metaKey) return;
 
-    const isMod = e.ctrlKey || e.metaKey;       // Ctrl on Win/Linux, Cmd on macOS
-    const k = e.key.toLowerCase();
-
-    // NEW: Ctrl/Cmd + N OR Ctrl/Cmd + Alt + N
-    if (isMod && !e.shiftKey && k === 'n') {
-      // browsers usually block plain Ctrl/Cmd+N; this still covers Ctrl/Cmd+Alt+N
-      e.preventDefault();
-      newBtn.click();
-      return;
-    }
-
-    // OPEN: Ctrl/Cmd + O OR Ctrl/Cmd + Alt + O
-    if (isMod && !e.shiftKey && k === 'o') {
-      e.preventDefault();   // prevent browser's default Open File dialog
-      openBtn.click();
-      return;
-    }
-
-    // SAVE AS: Ctrl/Cmd + Shift + S
-    if (isMod && e.shiftKey && k === 's') {
-      e.preventDefault();   // prevent browser's Save Page As
-      saveAsBtn.click();
-      return;
-    }
-
-    // SAVE: Ctrl/Cmd + S OR Ctrl/Cmd + Alt + S
-    if (isMod && !e.shiftKey && k === 's') {
-      e.preventDefault();   // prevent browser's Save Page As
-      saveBtn.click();
-      return;
-    }
+    const key = (event.shiftKey ? 'shift+' : '') + event.key.toLowerCase();
+    const command = shortcuts.get(key);
+    if (!command) return;
+    event.preventDefault();
+    command.click();
   });
 
-
-  // =============================================================================
+  // =========================
   // Application preferences
-  // =============================================================================
-  // Persist only user interface preferences here. Document text, file handles and
-  // recovery metadata have a different lifecycle and must never share this key.
-  // A clean tab close removes recovery snapshots but leaves preferences intact.
-  // The key is stable across releases and independent of the application's URL.
+  // =========================
+
+  // Settings outlive a document. Never include the text, file handle or
+  // recovery metadata when synchronizing preferences between tabs.
   const PREFERENCES_KEY = 'sopte:preferences:v1';
   const DEFAULT_PREFERENCES = Object.freeze({
     spellcheck: false,
@@ -1139,440 +872,257 @@
   });
   const MIN_FONT_SIZE = 12;
   const MAX_FONT_SIZE = 32;
-  let fontSize = DEFAULT_PREFERENCES.fontSize;
-  let defaultLineEnding = DEFAULT_PREFERENCES.defaultLineEnding;
-
-  function validatedFontSize(value) {
-    return Number.isInteger(value) && value >= MIN_FONT_SIZE && value <= MAX_FONT_SIZE
-      ? value : DEFAULT_PREFERENCES.fontSize;
-  }
-
-  function validatedLineEnding(value) {
-    return ['lf', 'crlf', 'cr'].includes(value) ? value : DEFAULT_PREFERENCES.defaultLineEnding;
-  }
+  let preferences;
 
   function readPreferences() {
+    const result = { ...DEFAULT_PREFERENCES };
     try {
-      const stored = JSON.parse(localStorage.getItem(PREFERENCES_KEY) || '{}');
-      // Validate each value independently: older or malformed settings must not
-      // prevent the editor from starting, or silently turn strings into booleans.
-      const preferences = { ...DEFAULT_PREFERENCES };
-      for (const key of ['spellcheck', 'lineWrap', 'showStatistics', 'showLineNumbers']) {
-        if (typeof stored?.[key] === 'boolean') preferences[key] = stored[key];
+      const stored = parseRecord(localStorage.getItem(PREFERENCES_KEY));
+      if (!stored) return result;
+
+      // Accept valid values independently. For example, an obsolete font
+      // size must not discard a person's saved word-wrap preference.
+      for (const key of Object.keys(checkboxControls)) {
+        if (typeof stored[key] === 'boolean') result[key] = stored[key];
       }
-      preferences.fontSize = validatedFontSize(stored?.fontSize);
-      preferences.defaultLineEnding = validatedLineEnding(stored?.defaultLineEnding);
-      return preferences;
+      const size = stored.fontSize;
+      if (Number.isInteger(size) && size >= MIN_FONT_SIZE && size <= MAX_FONT_SIZE) {
+        result.fontSize = size;
+      }
+      if (LINE_ENDINGS.includes(stored.defaultLineEnding)) {
+        result.defaultLineEnding = stored.defaultLineEnding;
+      }
     } catch {
-      return { ...DEFAULT_PREFERENCES };
+      // Disabled storage still permits editing with in-memory preferences.
+    }
+    return result;
+  }
+
+  function renderFontSize(size) {
+    document.body.style.setProperty('--editor-font-size', `${size}px`);
+    document.body.style.setProperty('--editor-line-height', `${size * 1.25}px`);
+    fontSizeValue.textContent = `${size} px`;
+    fontSizeDecreaseButton.disabled = size <= MIN_FONT_SIZE;
+    fontSizeIncreaseButton.disabled = size >= MAX_FONT_SIZE;
+  }
+
+  // Startup, a local change and a storage event all use the same rendering
+  // rules. Apply related CSS changes together before measuring any lines.
+  function applyPreferences(next) {
+    const previous = preferences;
+    preferences = next;
+    for (const [key, control] of Object.entries(checkboxControls)) {
+      control.checked = next[key];
+    }
+
+    if (previous?.spellcheck !== next.spellcheck) editor.spellcheck = next.spellcheck;
+    if (previous?.showStatistics !== next.showStatistics) {
+      editorStatus.hidden = !next.showStatistics;
+      if (next.showStatistics) updateStatus();
+    }
+
+    const resized = previous?.fontSize !== next.fontSize;
+    const wrapChanged = previous?.lineWrap !== next.lineWrap;
+    if (resized) renderFontSize(next.fontSize);
+    if (wrapChanged) {
+      editor.style.whiteSpace = next.lineWrap ? 'pre-wrap' : 'pre';
+      editor.style.overflowX = next.lineWrap ? 'hidden' : 'auto';
+      editor.scrollLeft = 0;
+    }
+    if (resized || wrapChanged || previous?.showLineNumbers !== next.showLineNumbers ||
+        previous?.showStatistics !== next.showStatistics) {
+      lineNumbers.hidden = !next.showLineNumbers;
+      updateLineNumbers();
     }
   }
 
-  function savePreferences() {
-    const preferences = {
-      spellcheck: spellcheckCheckbox.checked,
-      lineWrap: lineWrapCheckbox.checked,
-      showStatistics: showStatisticsCheckbox.checked,
-      showLineNumbers: showLineNumbersCheckbox.checked,
-      fontSize,
-      defaultLineEnding
-    };
+  function changePreference(key, value) {
+    if (preferences[key] === value) return;
+    applyPreferences({ ...preferences, [key]: value });
     try {
       localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
     } catch {
-      // A private browser or disabled storage must not make editing impossible.
-      showAppStatus('Browser storage unavailable; settings may not be remembered.');
+      showAppStatus('Browser storage unavailable. Settings may not be remembered.');
     }
   }
 
-  function applySpellcheckPreference() {
-    editor.spellcheck = spellcheckCheckbox.checked;
-  }
-
-  function updateStatusInfoVisibility() {
-    editorStatus.hidden = !showStatisticsCheckbox.checked;
-    if (showStatisticsCheckbox.checked) updateStatus();
-  }
-
-  function applyLineWrapPreference() {
-    // The textarea, measurement mirror and line-number gutter must agree about
-    // wrapping; otherwise gutter numbers drift away from the displayed text.
-    editor.style.whiteSpace = lineWrapCheckbox.checked ? 'pre-wrap' : 'pre';
-    editor.style.overflowX = lineWrapCheckbox.checked ? 'hidden' : 'auto';
-    editor.scrollLeft = 0;
-    syncGutterMetrics();
-    updateLineNumbers();
-    lineNumbers.scrollTop = editor.scrollTop;
-  }
-
-  // Hidden line numbers need no measurement work. Turning them back on
-  // rebuilds the gutter using the current text, width and font metrics.
-  function applyLineNumbersPreference() {
-    lineNumbers.hidden = !showLineNumbersCheckbox.checked;
-    updateLineNumbers();
-  }
-
-  // One font metric source keeps the textarea, gutter and mirror aligned.
-  // Changes preserve the editing selection and do not alter document text.
-  function applyFontSizePreference() {
-    document.body.style.setProperty('--editor-font-size', `${fontSize}px`);
-    document.body.style.setProperty('--editor-line-height', `${fontSize * 1.25}px`);
-    fontSizeValue.textContent = `${fontSize} px`;
-    fontSizeDecreaseButton.disabled = fontSize <= MIN_FONT_SIZE;
-    fontSizeIncreaseButton.disabled = fontSize >= MAX_FONT_SIZE;
-    syncGutterMetrics();
-    updateLineNumbers();
+  for (const [key, control] of Object.entries(checkboxControls)) {
+    control.addEventListener('change', () => changePreference(key, control.checked));
   }
 
   function changeFontSize(delta) {
-    fontSize = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, fontSize + delta));
-    applyFontSizePreference();
-    savePreferences();
+    const size = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, preferences.fontSize + delta));
+    changePreference('fontSize', size);
   }
 
-  function applyPreferences(preferences) {
-    spellcheckCheckbox.checked = preferences.spellcheck;
-    lineWrapCheckbox.checked = preferences.lineWrap;
-    showStatisticsCheckbox.checked = preferences.showStatistics;
-    showLineNumbersCheckbox.checked = preferences.showLineNumbers;
-    fontSize = preferences.fontSize;
-    defaultLineEnding = preferences.defaultLineEnding;
-    // Set visibility before wrap/font work to avoid measuring a hidden gutter.
-    lineNumbers.hidden = !showLineNumbersCheckbox.checked;
-    applyFontSizePreference();
-    applySpellcheckPreference();
-    applyLineWrapPreference();
-    updateStatusInfoVisibility();
-  }
-
-  // Keep focus in Settings while a person adjusts multiple options. Returning
-  // focus to the editor on every checkbox change would disrupt the native dialog
-  // or make keyboard navigation needlessly difficult.
-  spellcheckCheckbox.addEventListener('change', () => {
-    applySpellcheckPreference();
-    savePreferences();
-  });
-
-  lineWrapCheckbox.addEventListener('change', () => {
-    applyLineWrapPreference();
-    savePreferences();
-  });
-
-  showStatisticsCheckbox.addEventListener('change', () => {
-    updateStatusInfoVisibility();
-    savePreferences();
-  });
-
-  showLineNumbersCheckbox.addEventListener('change', () => {
-    applyLineNumbersPreference();
-    savePreferences();
-  });
   fontSizeDecreaseButton.addEventListener('click', () => changeFontSize(-1));
   fontSizeIncreaseButton.addEventListener('click', () => changeFontSize(1));
 
-  // Reflect preference changes made by another SOPTE tab without altering its
-  // document or writing the same settings back into storage in a feedback loop.
-  window.addEventListener('storage', (event) => {
+  // Storage events apply remote changes without writing them back. Another
+  // tab can change the default for New, never the open file's output format.
+  window.addEventListener('storage', event => {
     if (event.key === PREFERENCES_KEY || event.key === null) {
       applyPreferences(readPreferences());
     }
   });
 
-
-  // --- End-of-Line Style Dropdown ---
   eolSelect.addEventListener('change', () => {
-    const style = eolSelect.value;
-    defaultLineEnding = style;
-    savePreferences();
-
-    // Preserve caret + scroll
-    const start = editor.selectionStart, end = editor.selectionEnd, top = editor.scrollTop;
-
-    // Rewrite buffer with new EOL style
-    editor.value = normalizeEOL(editor.value, style);
-
-    // Restore caret and scroll
-    try { editor.setSelectionRange(start, end); } catch {}
-    editor.scrollTop = top;
-
-    updateStatus();
-    updateLineNumbers();
+    // A textarea exposes LF internally. Convert only at Save and Copy so
+    // changing the output format never resets the selection or undo history.
+    changePreference('defaultLineEnding', eolSelect.value);
+    updateDocumentIdentity();
     scheduleAutosave();
   });
 
-
   // =========================
-  // Manage Line Numbers (wrap-aware)
+  // Line numbers and wrapping
   // =========================
 
-  // Elements
-  const lineNumbers = document.getElementById('lineNumbers');
-  const mirror = document.getElementById('editorMirror');
-
-  // --- Keep gutter metrics in sync with the textarea ---
-  function syncGutterMetrics() {
-    const cs = getComputedStyle(editor);
-    lineNumbers.style.fontFamily  = cs.fontFamily;
-    lineNumbers.style.fontSize    = cs.fontSize;
-    lineNumbers.style.lineHeight  = cs.lineHeight;
-    // match vertical paddings so first & last lines align
-    lineNumbers.style.paddingTop    = cs.paddingTop;
-    lineNumbers.style.paddingBottom = cs.paddingBottom;
-  }
-  syncGutterMetrics(); // run once after DOM refs exist
-
-
-  // Utility: get numeric px from computed style
-  function cssPx(el, prop) {
-    const v = getComputedStyle(el).getPropertyValue(prop);
-    const n = parseFloat(v);
-    return Number.isNaN(n) ? 0 : n;
-  }
-
-  // Sync mirror’s typography, white-space, and box metrics to match editor
-  function syncMirrorBox() {
-    const cs = getComputedStyle(editor);
-
-    // Match width to the *content box* of the editor
-    const padL = cssPx(editor, 'padding-left');
-    const padR = cssPx(editor, 'padding-right');
-    const padT = cssPx(editor, 'padding-top');
-    const padB = cssPx(editor, 'padding-bottom');
-    const bwL  = cssPx(editor, 'border-left-width');
-    const bwR  = cssPx(editor, 'border-right-width');
-    const bwT  = cssPx(editor, 'border-top-width');
-    const bwB  = cssPx(editor, 'border-bottom-width');
-
-    // clientWidth includes padding; mirror uses border-box — set width to editor.clientWidth
-    mirror.style.width  = editor.clientWidth + 'px';
-    mirror.style.paddingLeft   = padL + 'px';
-    mirror.style.paddingRight  = padR + 'px';
-    mirror.style.paddingTop    = padT + 'px';
-    mirror.style.paddingBottom = padB + 'px';
-    mirror.style.borderLeftWidth   = bwL + 'px';
-    mirror.style.borderRightWidth  = bwR + 'px';
-    mirror.style.borderTopWidth    = bwT + 'px';
-    mirror.style.borderBottomWidth = bwB + 'px';
-    mirror.style.borderStyle = 'solid';
-    mirror.style.borderColor = 'transparent'; // avoid affecting metrics
-
-    // Typography and wrapping
-    mirror.style.fontFamily = cs.fontFamily;
-    mirror.style.fontSize   = cs.fontSize;
-    mirror.style.lineHeight = cs.lineHeight;
-    mirror.style.whiteSpace = cs.whiteSpace;          // 'pre' or 'pre-wrap'
-    mirror.style.overflowWrap = cs.overflowWrap;      // 'break-word' etc.
-    mirror.style.wordBreak    = cs.wordBreak || 'normal';
-    mirror.style.letterSpacing = cs.letterSpacing;
-    mirror.style.tabSize       = cs.tabSize;
-
-    // Position mirror so it doesn’t reflow layout
-    mirror.style.left = '-99999px'; // keep offscreen
-    mirror.style.top  = '0px';
-  }
-
-  // Build gutter so wrapped rows get blanks (only first row per logical line gets a number)
-  // Count logical lines without allocating a huge array.
-  //
-  // This is used by both the footer status and line-number rendering.
-  // It avoids text.split(...) on very large pasted buffers.
-  function countLogicalLines(text) {
-    if (text.length === 0) return 1;
-
-    let lines = 1;
-
-    for (let i = 0; i < text.length; i++) {
-      const code = text.charCodeAt(i);
-
-      if (code === 13) { // CR
-        lines++;
-        if (text.charCodeAt(i + 1) === 10) i++; // skip LF in CRLF
-      } else if (code === 10) { // LF
-        lines++;
-      }
-    }
-
-    return lines;
-  }
-
-
-  // Build plain logical line numbers.
-  //
-  // This is much cheaper than wrap-aware measurement because it does not build
-  // a hidden mirror and measure every logical line.
-  function renderLogicalLineNumbers(lineCount) {
-    const nums = new Array(lineCount);
-
-    for (let i = 0; i < lineCount; i++) {
-      nums[i] = String(i + 1);
-    }
-
-    lineNumbers.innerHTML = nums.join('<br>');
-    lineNumbers.scrollTop = editor.scrollTop;
-  }
-
-
-  // Above these limits, full wrap-aware gutter measurement becomes expensive
-  // enough to make large paste operations feel broken. In that case, SOPTE
-  // falls back to fast logical line numbers.
+  // Exact wrapping uses one measurement element per logical line. Retain
+  // the existing limits to bound layout work on large pastes.
   const WRAP_AWARE_LINE_LIMIT = 3000;
   const WRAP_AWARE_CHAR_LIMIT = 250000;
+  let lineNumberMode = 'hidden';
+  let renderedLineCount = 0;
+  let lineUpdatePending = false;
 
-  let lineNumberMode = 'wrap-aware';
-
-
-  function shouldUseFastLineNumbers(text, logicalLineCount) {
-    return (
-      logicalLineCount > WRAP_AWARE_LINE_LIMIT ||
-      text.length > WRAP_AWARE_CHAR_LIMIT
-    );
+  function countLogicalLines(text) {
+    // The textarea exposes newlines as LF, including pasted CRLF text.
+    // There is always a first row and a final newline adds an empty row.
+    let count = 1;
+    for (let i = 0; i < text.length; i++) {
+      if (text.charCodeAt(i) === 10) count++;
+    }
+    return count;
   }
 
+  function chooseLineNumberMode(text, count) {
+    if (!preferences.lineWrap) return 'nowrap';
+    return count > WRAP_AWARE_LINE_LIMIT || text.length > WRAP_AWARE_CHAR_LIMIT
+      ? 'fast' : 'wrapped';
+  }
 
-  function setLineNumberMode(nextMode) {
-    if (lineNumberMode === nextMode) return;
+  function syncMirrorBox() {
+    // CSS sets the common monospace font, line height and vertical padding.
+    // Mirror the textarea's available width after accounting for the gutter
+    // and scrollbars. clientWidth includes padding and excludes borders.
+    const style = getComputedStyle(editor);
+    mirror.style.width = editor.clientWidth + 'px';
+    for (const property of [
+      'paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom',
+      'fontFamily', 'fontSize', 'lineHeight', 'whiteSpace', 'overflowWrap',
+      'wordBreak', 'letterSpacing', 'tabSize'
+    ]) {
+      mirror.style[property] = style[property];
+    }
+    return parseFloat(style.lineHeight) || preferences.fontSize * 1.25;
+  }
 
-    lineNumberMode = nextMode;
-
-    if (nextMode === 'fast') {
-      showAppStatus('Line numbers using fast mode for large document.');
+  function updateMirrorLines(lines) {
+    // Keep unchanged nodes so typing a character does not rebuild a whole
+    // document. Use textContent even for HTML files. Never parse file text
+    // as markup. A zero-width space gives an empty line a measurable height.
+    while (mirror.childElementCount > lines.length) mirror.lastElementChild.remove();
+    for (let i = 0; i < lines.length; i++) {
+      const row = mirror.children[i] ?? mirror.appendChild(document.createElement('div'));
+      const content = lines[i] || '\u200b';
+      if (row.textContent !== content) row.textContent = content;
     }
   }
 
+  function wrappedLabels(text) {
+    const lineHeight = syncMirrorBox();
+    updateMirrorLines(text.split('\n'));
+
+    // Read geometry in a separate pass after all writes. Continuation rows
+    // are blank. Include the final blank row so scrolling remains aligned
+    // when the last line wraps across multiple screen rows.
+    const labels = [];
+    for (let i = 0; i < mirror.children.length; i++) {
+      const height = mirror.children[i].getBoundingClientRect().height;
+      const rows = Math.max(1, Math.round(height / lineHeight));
+      labels.push(String(i + 1));
+      for (let row = 1; row < rows; row++) labels.push('');
+    }
+    if (labels.at(-1) === '') labels[labels.length - 1] = '\u200b';
+    return labels.join('\n');
+  }
 
   function updateLineNumbers() {
     if (lineNumbers.hidden) {
-      // Release any measurement nodes from the previous visible state.
-      if (mirror.hasChildNodes()) mirror.replaceChildren();
-      if (lineNumbers.hasChildNodes()) lineNumbers.replaceChildren();
+      if (lineNumberMode !== 'hidden') {
+        mirror.replaceChildren();
+        lineNumbers.textContent = '';
+        renderedLineCount = 0;
+        lineNumberMode = 'hidden';
+      }
       return;
     }
+
     const text = editor.value;
-    const logicalLineCount = countLogicalLines(text);
+    const count = countLogicalLines(text);
+    const mode = chooseLineNumberMode(text, count);
+    // Reserve the new digit width *before* measuring wrapped rows. At the
+    // transition from 9 to 10 lines the textarea becomes one column narrower.
+    const width = String(count).length + 'ch';
+    if (lineNumbers.style.width !== width) lineNumbers.style.width = width;
 
-    // Quick path when nowrap: simple logical line numbers are exact.
-    const isNowrap = getComputedStyle(editor).whiteSpace === 'pre';
-    if (isNowrap) {
-      setLineNumberMode('nowrap');
-      mirror.innerHTML = ''; // free any leftover wrapped nodes
-      renderLogicalLineNumbers(logicalLineCount);
-      return;
+    if (mode === 'wrapped') {
+      const labels = wrappedLabels(text);
+      if (lineNumbers.textContent !== labels) lineNumbers.textContent = labels;
+    } else {
+      if (lineNumberMode === 'wrapped') mirror.replaceChildren();
+      if (mode === 'fast' && lineNumberMode !== 'fast') {
+        showAppStatus('Line numbers using fast mode for large document.');
+      }
+      // For unwrapped and large files the labels depend only on line count.
+      // Use one preformatted text node instead of a DOM node per number.
+      if (renderedLineCount !== count || lineNumberMode === 'wrapped') {
+        lineNumbers.textContent = Array.from({ length: count }, (_, i) => i + 1).join('\n');
+      }
     }
 
-    // Large-document safety path:
-    // In wrap mode, exact line numbers require measuring every logical line in
-    // a hidden mirror. That is the expensive path that can make large pastes
-    // lag badly. For large buffers, use fast logical line numbers instead.
-    if (shouldUseFastLineNumbers(text, logicalLineCount)) {
-      setLineNumberMode('fast');
-      mirror.innerHTML = ''; // avoid retaining a huge mirror tree
-      renderLogicalLineNumbers(logicalLineCount);
-      return;
-    }
-
-    setLineNumberMode('wrap-aware');
-
-    // Wrap-aware path
-    syncMirrorBox();
-
-    // Build the mirror’s HTML with one block element per *logical* line.
-    // We use <div> so each logical line starts on a new line in layout.
-    const logicalLines = text.split(/\r\n|\r|\n/);
-    // Escape HTML once
-    const esc = (s) => s
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-
-    mirror.innerHTML = logicalLines.map(s => `<div>${esc(s) || '&#8203;'}</div>`).join('');
-
-    // Compute line height in px (from computed style)
-    const lh = cssPx(editor, 'line-height') || editor.getBoundingClientRect().height; // fallback
-
-    // For each logical line, determine how many *visual rows* it occupies
-    const children = mirror.children;
-    const nums = [];
-    for (let i = 0; i < children.length; i++) {
-      const h = children[i].getBoundingClientRect().height;
-      const rows = Math.max(1, Math.round(h / lh));
-
-      // First visual row: show the line number
-      nums.push(String(i + 1));
-      // Continuation rows: push blanks to keep vertical alignment
-      for (let k = 1; k < rows; k++) nums.push('');
-    }
-
-    // Render gutter
-    lineNumbers.style.lineHeight = getComputedStyle(editor).lineHeight; // exact match
-    lineNumbers.innerHTML = nums.join('<br>');
-    lineNumbers.scrollTop = editor.scrollTop; // keep in sync
+    renderedLineCount = count;
+    lineNumberMode = mode;
+    lineNumbers.scrollTop = editor.scrollTop;
   }
 
-
-  // Throttle updates with requestAnimationFrame
-  let lnPending = false;
   function scheduleLineNumbers() {
-    if (!lnPending) {
-      lnPending = true;
-      requestAnimationFrame(() => {
-        updateLineNumbers();
-        lnPending = false;
-      });
-    }
+    if (lineNumbers.hidden || lineUpdatePending) return;
+    lineUpdatePending = true;
+    requestAnimationFrame(() => {
+      lineUpdatePending = false;
+      updateLineNumbers();
+    });
   }
 
-  // Events that can change wrapping or width → recalc.
-  // Input is handled in the main editor input listener below so footer status,
-  // autosave, and gutter work stay in one predictable update path.
-  editor.addEventListener('scroll', () => { lineNumbers.scrollTop = editor.scrollTop; });
+  editor.addEventListener('scroll', () => {
+    if (!lineNumbers.hidden) lineNumbers.scrollTop = editor.scrollTop;
+  });
   window.addEventListener('resize', scheduleLineNumbers);
 
-  // Initial paint
-  updateLineNumbers();
-
-
   // =========================
-  // Clipboard normalization (no textarea mutation)
+  // Clipboard and text changes
   // =========================
 
+  // Copy and Cut must serialize the same line endings as Save. Let the
+  // browser handle empty selections and unavailable clipboard access.
+  function writeSelection(event) {
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    if (!event.clipboardData || start == null || end == null || start === end) return false;
 
-  // Normalize copied text to match current EOL style
-  function normalizeForClipboard(e) {
-    if (!e.clipboardData) return;
-
-    const selStart = editor.selectionStart;
-    const selEnd   = editor.selectionEnd;
-
-    // If no text is selected, do nothing
-    if (selStart == null || selEnd == null || selStart === selEnd) return;
-
-    const style = eolSelect.value; // 'lf' | 'crlf' | 'cr'
-    const selectedText = editor.value.slice(selStart, selEnd);
-
-    // Normalize EOLs of the selected text
-    const normalized = normalizeEOL(selectedText, style);
-
-    // Place normalized text on clipboard (override default)
-    e.preventDefault();
-    e.clipboardData.setData('text/plain', normalized);
+    const text = normalizeEOL(editor.value.slice(start, end), eolSelect.value);
+    event.clipboardData.setData('text/plain', text);
+    event.preventDefault();
+    return true;
   }
 
-
-  // Cut → normalize text written to clipboard AND remove it from editor
-  editor.addEventListener('cut', (e) => {
-    if (!e.clipboardData) return;
-
+  editor.addEventListener('copy', writeSelection);
+  editor.addEventListener('cut', (event) => {
+    if (!writeSelection(event)) return;
     const selStart = editor.selectionStart;
-    const selEnd   = editor.selectionEnd;
-    if (selStart == null || selEnd == null || selStart === selEnd) return;
-
-    const style = eolSelect.value;
-    const selectedText = editor.value.slice(selStart, selEnd);
-    const normalized   = normalizeEOL(selectedText, style);
-
-    // Override clipboard payload
-    e.preventDefault();
-    e.clipboardData.setData('text/plain', normalized);
+    const selEnd = editor.selectionEnd;
 
     // Remove selected text from editor
     // Prefer setRangeText (keeps undo/redo stack correct)
@@ -1586,20 +1136,11 @@
       try { editor.setSelectionRange(selStart, selStart); } catch {}
     }
 
-    // After cut, update caret metrics + autosave
-    requestAnimationFrame(() => {
-      updateStatus();
-      scheduleAutosave();
-    });
+    // setRangeText does not dispatch the input event used by normal typing.
+    handleTextChange();
   });
 
-
-  // Copy → override clipboard contents but do not alter textarea
-  editor.addEventListener('copy', normalizeForClipboard);
-
-
   // Paste → after the native paste completes, collapse selection to caret end
-  let pasteTimer = null;
   editor.addEventListener('paste', () => {
     const top = editor.scrollTop; // preserve vertical scroll
 
@@ -1612,55 +1153,18 @@
 
       editor.scrollTop = top; // restore scroll
 
-      // Debounce heavy updates
-      clearTimeout(pasteTimer);
-      pasteTimer = setTimeout(() => {
-        updateStatus();              // refresh footer
-        scheduleLineNumbers();       // debounce gutter rebuild
-        scheduleAutosave();          // snapshot
-      }, 150); // wait ~150ms after last paste
     });
   });
 
-
-  // =========================
-  // Keep status reactive
-  // =========================
-
-  // Helper: update status in the next animation frame
-  const rafUpdate = () => requestAnimationFrame(updateStatus);
-
-  // Input → user typed, pasted, deleted, etc.
-  editor.addEventListener('input', () => {
-    // If a large paste scheduled delayed cleanup and the user immediately
-    // selects all and deletes, do not let the old paste timer be the next
-    // thing that controls the visible editor status. The current input wins.
-    clearTimeout(pasteTimer);
-
+  // A native paste fires input, so no second timer is needed. Keep the
+  // dirty indicator immediate and defer layout and storage independently.
+  function handleTextChange() {
     updateStatus();
     scheduleLineNumbers();
     scheduleAutosave();
-  });
+  }
 
-  // Keyup → catch caret moves from arrow keys, Home/End, etc.
-  editor.addEventListener('keyup', updateStatus);
-
-  // Mouse interactions → click/mouseup/dblclick may move caret or selection
-  editor.addEventListener('click', rafUpdate);
-  editor.addEventListener('mouseup', rafUpdate);
-  editor.addEventListener('dblclick', rafUpdate);
-
-  // Selection change (e.g., Shift+Arrow, keyboard shortcuts)
-  editor.addEventListener('select', rafUpdate);
-
-  // Global selection change (needed because some browsers only fire at document)
-  document.addEventListener('selectionchange', () => {
-    if (document.activeElement === editor) updateStatus();
-  });
-
-  // Focus → when the editor gains focus, refresh status display
-  editor.addEventListener('focus', updateStatus);
-
+  editor.addEventListener('input', handleTextChange);
 
   // =========================
   // Drag-and-drop file open
@@ -1675,7 +1179,6 @@
     const types = Array.from(dataTransfer.types || []);
     return types.includes('Files') || (dataTransfer.files && dataTransfer.files.length > 0);
   }
-
 
   // Extract the first usable file from a drop event.
   //
@@ -1716,7 +1219,6 @@
     return null;
   }
 
-
   // Open a file dropped anywhere on the app.
   async function openDroppedFile(e) {
     e.preventDefault();
@@ -1738,11 +1240,8 @@
         }
       }
 
-      currentFileHandle = dropped.handle || null;
-
-      const text = await dropped.file.text();
-      loadTextIntoEditor(text, dropped.file.name);
-  if (dropped.fileCount > 1) {
+      if (!await openDocument({ file: dropped.file, handle: dropped.handle })) return;
+      if (dropped.fileCount > 1) {
         showAppStatus('Opened first dropped file.');
       } else if (currentFileHandle) {
         showAppStatus('File opened');
@@ -1757,7 +1256,6 @@
     }
   }
 
-
   window.addEventListener('dragenter', (e) => {
     if (!dataTransferHasFiles(e.dataTransfer)) return;
 
@@ -1765,7 +1263,6 @@
     dragFileDepth++;
     document.body.classList.add('is-dragging-file');
   });
-
 
   window.addEventListener('dragover', (e) => {
     if (dataTransferHasFiles(e.dataTransfer)) {
@@ -1780,7 +1277,6 @@
     if (!editor.contains(e.target)) e.preventDefault();
   });
 
-
   window.addEventListener('dragleave', (e) => {
     if (!dataTransferHasFiles(e.dataTransfer)) return;
 
@@ -1789,7 +1285,6 @@
       document.body.classList.remove('is-dragging-file');
     }
   });
-
 
   window.addEventListener('drop', async (e) => {
     document.body.classList.remove('is-dragging-file');
@@ -1815,14 +1310,8 @@
   // =============================================================================
   // Compact application shell and native dialogs
   // =============================================================================
-  // The file and settings dialogs are intentionally separate: document actions
-  // are not preferences. Closing the file dialog before invoking a file picker
-  // retains the original synchronous user activation required by browsers.
-  const settingsDialog = document.getElementById('settingsDialog');
-  const settingsButton = document.getElementById('settingsBtn');
-  const fileDialog = document.getElementById('fileDialog');
-  const fileMenuButton = document.getElementById('fileMenuBtn');
-
+  // Close the file dialog before invoking a native picker to keep the
+  // original click within the current user activation.
   function bindDialog(trigger, dialog) {
     trigger.addEventListener('click', () => {
       // A mobile keyboard should not remain open behind the dialog.
@@ -1873,53 +1362,23 @@
     updateWorkspaceHeight();
   }
 
-  // Startup: load independently stored preferences before document recovery.
-  // Gutter elements and other state are initialized by this point.
+  // Apply stored controls before recovery. Restoring the file can override
+  // its own output format without changing the default for future documents.
   applyPreferences(readPreferences());
-
-  // Restore the new-document line-ending preference; opened files override it.
-  eolSelect.value = defaultLineEnding;
-
-  // Normalize the current buffer (empty or prefilled) to CRLF visually,
-  // but do not mutate the user's file until Save.
-  editor.value = normalizeEOL(editor.value, defaultLineEnding);
-
-  // Mark the buffer as "clean" at startup (so beforeunload won't warn immediately)
-  lastSavedValue = editor.value;
-  lastSavedName = lastName;
-  lastSavedEol = eolSelect.value;
-  recoverySavedTextLength = null;
-
-  // Make sure the visible File Name field matches the current filename state.
+  eolSelect.value = preferences.defaultLineEnding;
+  recordSavedState(editor.value, documentName, eolSelect.value);
   syncFileNameInput();
-
-  // Populate Settings → About from the release metadata.
   updateVersionText();
 
-  // Paint initial status line
-  updateStatus();
-
-  // Restore a previous dirty recovery snapshot only during a normal SOPTE launch.
-  //
-  // Normal SOPTE launch:
-  // - Check for previous unsaved work and offer to restore it.
-  //
-  // Windows/PWA file-handler launch:
-  // - Skip recovery so an old unsaved session cannot replace or interfere with
-  //   the file Windows is launching SOPTE to open.
-  if (!isFileHandlerLaunch) {
-    tryRestoreSnapshot();
-  }
-
-  // Begin autosaving snapshots for crash/tab-close recovery
-  scheduleAutosave();
+  // launchQueue delivers the file asynchronously. A recovery prompt would
+  // compete with that launch and could replace the requested document.
+  if (!isFileHandlerLaunch) tryRestoreSnapshot();
 
   // Desktop keyboard users can type immediately. On touch-first devices,
   // leave the software keyboard closed until the user taps the editor.
   if (!window.matchMedia('(pointer: coarse)').matches && !isDirty()) {
-    focusAtStart(editor);
+    focusAtStart();
   }
-
 
   // =========================
   // Installed PWA launch queue
@@ -1934,22 +1393,15 @@
     window.launchQueue.setConsumer(handlePwaFileLaunch);
   }
 
-
   // =========================
   // Service worker
   // =========================
 
   if ('serviceWorker' in navigator) {
-
     window.addEventListener('load', () => {
-
-      navigator.serviceWorker
-        .register('./service-worker.js')
-        .catch(err => {
-          console.error('Service worker registration failed:', err);
-        });
-
+      navigator.serviceWorker.register('./service-worker.js').catch(error => {
+        console.error('Service worker registration failed:', error);
+      });
     });
-
   }
 })();

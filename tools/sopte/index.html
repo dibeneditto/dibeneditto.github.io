@@ -11,19 +11,20 @@
 <meta name="modified" content="2026-12-18">
 <meta name="publisher" content="dibeneditto.com">
 <meta name="description" content="A privacy-focused, browser-based plain text editor that works offline to open, edit, and save local text files.">
-<meta name="version" content="v20261218.01.29">
+<meta name="version" content="v20261218.01.40">
 <meta name="theme-color" content="#ffffff">
 
-<link rel="canonical" href="https://dibeneditto.com/tools/sopte-simple-offline-plain-text-editor/">
-<link rel="icon" href="/favicon.ico">
+<link rel="canonical" href="https://dibeneditto.com/tools/sopte/">
+<link rel="icon" type="image/png" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 
 <!-- The uploaded site.css v21 and site.js v3 remain authoritative and unchanged.
      The editor-specific layout is an intentional exception to article chrome. -->
 <link rel="stylesheet" href="/assets/site.css">
-<link rel="stylesheet" href="assets/sopte.css?v=v20261218.01.29">
+<link rel="stylesheet" href="assets/sopte.css?v=v20261218.01.40">
 <script src="/assets/site.js" defer></script>
-<script src="assets/sopte.js?v=v20261218.01.29" defer></script>
+<script src="assets/sopte.js?v=v20261218.01.40" defer></script>
 </head>
 <body class="sopte-page">
 
@@ -41,7 +42,7 @@
         <span>File</span>
       </button>
       <button id="settingsBtn" class="app-action" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" aria-expanded="false">
-        <span class="action-symbol" aria-hidden="true">⚙︎</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5h2l.6 2.5 1.6.9 2.5-.7 2 3.4-1.8 1.8v1.9l1.8 1.8-2 3.4-2.5-.7-1.6.9-.6 2.8h-4l-.6-2.8-1.6-.9-2.5.7-2-3.4 1.8-1.8v-1.9L3.3 8.6l2-3.4 2.5.7L9.4 5l.6-2.5z"/><circle cx="12" cy="11.5" r="3.4"/></svg>
         <span>Settings</span>
       </button>
     </div>
@@ -52,7 +53,6 @@
   <div class="filename-bar">
     <input id="fileName" aria-label="File name" type="text" value="untitled.txt" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
     <span id="dirtyIndicator" hidden aria-label="Unsaved changes" title="Unsaved changes">*</span>
-    <label class="filename-edit" for="fileName" title="Edit file name"><span aria-hidden="true">✎</span></label>
   </div>
 
   <!-- All document commands share a single menu. Save remains available
@@ -71,92 +71,92 @@
   </dialog>
   <input id="fileInput" type="file" hidden>
 
-    <dialog id="settingsDialog" class="app-dialog" aria-labelledby="settingsTitle">
-      <div class="dialog-heading">
-        <h2 id="settingsTitle">Settings</h2>
-        <form method="dialog">
-          <button class="close-btn" type="submit" aria-label="Close settings">×</button>
-        </form>
+  <dialog id="settingsDialog" class="app-dialog" aria-labelledby="settingsTitle">
+    <div class="dialog-heading">
+      <h2 id="settingsTitle">Settings</h2>
+      <form method="dialog">
+        <button class="close-btn" type="submit" aria-label="Close settings">×</button>
+      </form>
+    </div>
+    <div class="dialog-body settingsOptions">
+      <div class="settingsOption">
+        <label for="linewrap">Word wrap</label>
+        <input id="linewrap" type="checkbox" checked>
       </div>
-      <div class="dialog-body settingsOptions">
-        <div class="settingsOption">
-          <label for="linewrap">Word wrap</label>
-          <input id="linewrap" type="checkbox" checked>
-        </div>
-        <div class="settingsOption">
-          <label for="showLineNumbers">Line numbers</label>
-          <input id="showLineNumbers" type="checkbox">
-        </div>
-        <div class="settingsOption">
-          <label for="spellcheck">Spell check</label>
-          <input id="spellcheck" type="checkbox">
-        </div>
-        <div class="settingsOption">
-          <label for="showStatusInfo">Character count</label>
-          <input id="showStatusInfo" type="checkbox">
-        </div>
-        <div class="settingsOption">
-          <span id="fontSizeLabel">Font size</span>
-          <div class="font-size-controls" role="group" aria-labelledby="fontSizeLabel">
-            <button id="fontSizeDecrease" type="button" aria-label="Decrease font size">−</button>
-            <output id="fontSizeValue" aria-live="polite">16 px</output>
-            <button id="fontSizeIncrease" type="button" aria-label="Increase font size">+</button>
-          </div>
-        </div>
-        <div class="settingsOption">
-          <span>Character encoding</span><span id="encodingText">UTF-8</span>
-        </div>
-        <div class="settingsOption">
-          <label for="eolSelect">Current file line endings</label>
-          <select id="eolSelect">
-            <option value="lf">Unix (LF)</option>
-            <option value="crlf" selected>Windows (CR LF)</option>
-            <option value="cr">Macintosh (CR)</option>
-          </select>
+      <div class="settingsOption">
+        <label for="showLineNumbers">Line numbers</label>
+        <input id="showLineNumbers" type="checkbox">
+      </div>
+      <div class="settingsOption">
+        <label for="spellcheck">Spell check</label>
+        <input id="spellcheck" type="checkbox">
+      </div>
+      <div class="settingsOption">
+        <label for="showStatusInfo">Character count</label>
+        <input id="showStatusInfo" type="checkbox">
+      </div>
+      <div class="settingsOption">
+        <span id="fontSizeLabel">Font size</span>
+        <div class="font-size-controls" role="group" aria-labelledby="fontSizeLabel">
+          <button id="fontSizeDecrease" type="button" aria-label="Decrease font size">−</button>
+          <output id="fontSizeValue" aria-live="polite">16 px</output>
+          <button id="fontSizeIncrease" type="button" aria-label="Increase font size">+</button>
         </div>
       </div>
-      <details id="aboutSopte">
-        <summary>About SOPTE</summary>
-        <p>Simple Offline Plain Text Editor</p>
-        <p>Files are edited locally. No server or account is required.</p>
-        <p>
+      <div class="settingsOption">
+        <span>Character encoding</span><span id="encodingText">UTF-8</span>
+      </div>
+      <div class="settingsOption">
+        <label for="eolSelect">Current file line endings</label>
+        <select id="eolSelect">
+          <option value="lf">Unix (LF)</option>
+          <option value="crlf" selected>Windows (CR LF)</option>
+          <option value="cr">Macintosh (CR)</option>
+        </select>
+      </div>
+    </div>
+    <details id="aboutSopte">
+      <summary>About SOPTE</summary>
+      <p>Simple Offline Plain Text Editor</p>
+      <p>Files are edited locally. No server or account is required.</p>
+      <p>
         © Lukas W. DiBeneditto · <a href="/">dibeneditto.com</a><br>
-        <span id="versionText"></span> · <a href="https://github.com/dibeneditto/dibeneditto.github.io/edit/main/tools/sopte-simple-offline-plain-text-editor/index.html">Source</a></p>
-      </details>
-      <details class="website-navigation">
-        <summary>Website navigation</summary>
-        <a href="/">Lukas W. DiBeneditto</a>
-        <nav class="website-links" aria-label="Website sections">
-    <a href="/projects/">Projects</a>
-    <a href="/research/">Research</a>
-    <a href="/tools/">Tools</a>
-    <a href="/art/">Art</a>
-    <a href="/notes/">Notes</a>
-  </nav>
-        <nav class="website-links" aria-label="Website information">
-    <a href="/about/">About</a>
-    <a href="/contact/">Contact</a>
-    <a href="/privacy/">Privacy</a>
-    <a href="/terms/">Terms</a>
-  </nav>
-      </details>
-    </dialog>
+        <span id="versionText"></span> · <a href="https://github.com/dibeneditto/dibeneditto.github.io/edit/main/tools/sopte/index.html">Source</a></p>
+    </details>
+    <details class="website-navigation">
+      <summary>Website navigation</summary>
+      <a href="/">Lukas W. DiBeneditto</a>
+      <nav class="website-links" aria-label="Website sections">
+        <a href="/projects/">Projects</a>
+        <a href="/research/">Research</a>
+        <a href="/tools/">Tools</a>
+        <a href="/art/">Art</a>
+        <a href="/notes/">Notes</a>
+      </nav>
+      <nav class="website-links" aria-label="Website information">
+        <a href="/about/">About</a>
+        <a href="/contact/">Contact</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/terms/">Terms</a>
+      </nav>
+    </details>
+  </dialog>
 
-    <div class="sopte-editor-area">
-      <div id="editorWrapper">
-        <div id="lineNumbers" aria-hidden="true" hidden></div>
-        <textarea id="editor" aria-label="Document text" spellcheck="false"></textarea>
-        <!-- Hidden measurement mirror aligns logical line numbers to wrapped rows. -->
-        <div id="editorMirror" aria-hidden="true"></div>
-      </div>
+  <div class="sopte-editor-area">
+    <div id="editorWrapper">
+      <div id="lineNumbers" aria-hidden="true" hidden></div>
+      <textarea id="editor" aria-label="Document text" spellcheck="false"></textarea>
+      <!-- Hidden measurement mirror aligns logical line numbers to wrapped rows. -->
+      <div id="editorMirror" aria-hidden="true"></div>
     </div>
-    <div class="sopte-status-bar">
-      <div class="editorStatus" hidden>
-        <span id="statusText"></span>
-      </div>
-      <!-- Operational messages remain available regardless of statistics setting. -->
-      <div id="appStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+  </div>
+  <div class="sopte-status-bar">
+    <div class="editorStatus" hidden>
+      <span id="statusText"></span>
     </div>
+    <!-- Operational messages remain available regardless of statistics setting. -->
+    <div id="appStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+  </div>
 </main>
 </body>
 </html>
