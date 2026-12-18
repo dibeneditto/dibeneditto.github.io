@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+
+<title>SOPTE — Simple Offline Plain Text Editor | Lukas W. DiBeneditto</title>
+
+<meta name="author" content="Lukas W. DiBeneditto">
+<meta name="created" content="2025-09-12">
+<meta name="modified" content="2026-12-18">
+<meta name="publisher" content="dibeneditto.com">
+<meta name="description" content="A privacy-focused, browser-based plain text editor that works offline to open, edit, and save local text files.">
+<meta name="version" content="v20261218.01.29">
+<meta name="theme-color" content="#ffffff">
+
+<link rel="canonical" href="https://dibeneditto.com/tools/sopte-simple-offline-plain-text-editor/">
+<link rel="icon" href="/favicon.ico">
+<link rel="manifest" href="manifest.webmanifest">
+
+<!-- The uploaded site.css v21 and site.js v3 remain authoritative and unchanged.
+     The editor-specific layout is an intentional exception to article chrome. -->
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="assets/sopte.css?v=v20261218.01.29">
+<script src="/assets/site.js" defer></script>
+<script src="assets/sopte.js?v=v20261218.01.29" defer></script>
+</head>
+<body class="sopte-page">
+
+<a class="skip-link" href="#editor">Skip to editor</a>
+
+<!-- The app is a workspace rather than a long-form article. The website's
+     navigation is available in Settings; it does not occupy editing space.
+     Section permalinks are not applicable to an interactive text editor. -->
+<main id="main-content" tabindex="-1" class="sopte-workspace" aria-label="SOPTE plain text editor">
+  <header class="app-header">
+    <h1>SOPTE</h1>
+    <div class="app-actions" role="group" aria-label="Editor menus">
+      <button id="fileMenuBtn" class="app-action" type="button" aria-haspopup="dialog" aria-controls="fileDialog" aria-expanded="false">
+        <span class="action-symbol" aria-hidden="true">☰</span>
+        <span>File</span>
+      </button>
+      <button id="settingsBtn" class="app-action" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" aria-expanded="false">
+        <span class="action-symbol" aria-hidden="true">⚙︎</span>
+        <span>Settings</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- A real text field avoids an extra rename dialog. Changing the name
+       changes the proposed save destination, never renames a disk file. -->
+  <div class="filename-bar">
+    <input id="fileName" aria-label="File name" type="text" value="untitled.txt" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+    <span id="dirtyIndicator" hidden aria-label="Unsaved changes" title="Unsaved changes">*</span>
+    <label class="filename-edit" for="fileName" title="Edit file name"><span aria-hidden="true">✎</span></label>
+  </div>
+
+  <!-- All document commands share a single menu. Save remains available
+       through the keyboard shortcut even when this dialog is closed. -->
+  <dialog id="fileDialog" class="app-dialog" aria-labelledby="fileDialogTitle">
+    <div class="dialog-heading">
+      <h2 id="fileDialogTitle">File</h2>
+      <form method="dialog"><button class="close-btn" type="submit" aria-label="Close file menu">×</button></form>
+    </div>
+    <div class="file-commands" role="group" aria-label="File commands">
+      <button id="newBtn" type="button" autofocus><span class="command-symbol" aria-hidden="true">+</span><span>New</span><kbd>Ctrl+N</kbd></button>
+      <button id="openBtn" type="button"><span class="command-symbol" aria-hidden="true">↑</span><span>Open</span><kbd>Ctrl+O</kbd></button>
+      <button id="saveBtn" type="button"><span class="command-symbol" aria-hidden="true">↓</span><span>Save</span><kbd>Ctrl+S</kbd></button>
+      <button id="saveAsBtn" type="button"><span class="command-symbol" aria-hidden="true">⇓</span><span>Save As</span><kbd>Ctrl+Shift+S</kbd></button>
+    </div>
+  </dialog>
+  <input id="fileInput" type="file" hidden>
+
+    <dialog id="settingsDialog" class="app-dialog" aria-labelledby="settingsTitle">
+      <div class="dialog-heading">
+        <h2 id="settingsTitle">Settings</h2>
+        <form method="dialog">
+          <button class="close-btn" type="submit" aria-label="Close settings">×</button>
+        </form>
+      </div>
+      <div class="dialog-body settingsOptions">
+        <div class="settingsOption">
+          <label for="linewrap">Word wrap</label>
+          <input id="linewrap" type="checkbox" checked>
+        </div>
+        <div class="settingsOption">
+          <label for="showLineNumbers">Line numbers</label>
+          <input id="showLineNumbers" type="checkbox">
+        </div>
+        <div class="settingsOption">
+          <label for="spellcheck">Spell check</label>
+          <input id="spellcheck" type="checkbox">
+        </div>
+        <div class="settingsOption">
+          <label for="showStatusInfo">Character count</label>
+          <input id="showStatusInfo" type="checkbox">
+        </div>
+        <div class="settingsOption">
+          <span id="fontSizeLabel">Font size</span>
+          <div class="font-size-controls" role="group" aria-labelledby="fontSizeLabel">
+            <button id="fontSizeDecrease" type="button" aria-label="Decrease font size">−</button>
+            <output id="fontSizeValue" aria-live="polite">16 px</output>
+            <button id="fontSizeIncrease" type="button" aria-label="Increase font size">+</button>
+          </div>
+        </div>
+        <div class="settingsOption">
+          <span>Character encoding</span><span id="encodingText">UTF-8</span>
+        </div>
+        <div class="settingsOption">
+          <label for="eolSelect">Current file line endings</label>
+          <select id="eolSelect">
+            <option value="lf">Unix (LF)</option>
+            <option value="crlf" selected>Windows (CR LF)</option>
+            <option value="cr">Macintosh (CR)</option>
+          </select>
+        </div>
+      </div>
+      <details id="aboutSopte">
+        <summary>About SOPTE</summary>
+        <p>Simple Offline Plain Text Editor</p>
+        <p>Files are edited locally. No server or account is required.</p>
+        <p>
+        © Lukas W. DiBeneditto · <a href="/">dibeneditto.com</a><br>
+        <span id="versionText"></span> · <a href="https://github.com/dibeneditto/dibeneditto.github.io/edit/main/tools/sopte-simple-offline-plain-text-editor/index.html">Source</a></p>
+      </details>
+      <details class="website-navigation">
+        <summary>Website navigation</summary>
+        <a href="/">Lukas W. DiBeneditto</a>
+        <nav class="website-links" aria-label="Website sections">
+    <a href="/projects/">Projects</a>
+    <a href="/research/">Research</a>
+    <a href="/tools/">Tools</a>
+    <a href="/art/">Art</a>
+    <a href="/notes/">Notes</a>
+  </nav>
+        <nav class="website-links" aria-label="Website information">
+    <a href="/about/">About</a>
+    <a href="/contact/">Contact</a>
+    <a href="/privacy/">Privacy</a>
+    <a href="/terms/">Terms</a>
+  </nav>
+      </details>
+    </dialog>
+
+    <div class="sopte-editor-area">
+      <div id="editorWrapper">
+        <div id="lineNumbers" aria-hidden="true" hidden></div>
+        <textarea id="editor" aria-label="Document text" spellcheck="false"></textarea>
+        <!-- Hidden measurement mirror aligns logical line numbers to wrapped rows. -->
+        <div id="editorMirror" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div class="sopte-status-bar">
+      <div class="editorStatus" hidden>
+        <span id="statusText"></span>
+      </div>
+      <!-- Operational messages remain available regardless of statistics setting. -->
+      <div id="appStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+    </div>
+</main>
+</body>
+</html>
