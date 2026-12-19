@@ -1,5 +1,5 @@
 /**
- * SOPTE — Simple Offline Plain Text Editor, version v20261218.01.40
+ * SOPTE — Simple Offline Plain Text Editor, version v20261218.01.41
  *
  * Architecture: vanilla browser JavaScript, no dependencies. This file owns
  * only the editor; site navigation and typography belong to the shared site.

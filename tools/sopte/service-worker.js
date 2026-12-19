@@ -2,7 +2,7 @@
 //
 // Change this when releasing a new version of cached application resources.
 // Old SOPTE caches will be removed by the activate handler.
-const CACHE_VERSION = 'v20261218.01.40';
+const CACHE_VERSION = 'v20261218.01.41';
 
 const CACHE_PREFIX = 'sopte-v';
 const CACHE_NAME = `sopte-${CACHE_VERSION}`;

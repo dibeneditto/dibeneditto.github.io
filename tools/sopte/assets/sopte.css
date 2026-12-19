@@ -1,5 +1,5 @@
 /**
- * SOPTE application layout, v20261218.01.40.
+ * SOPTE application layout, v20261218.01.41.
  *
  * The website owns base typography, link appearance, and accessibility rules.
  * This file owns only the text editor workspace. Unlike a portfolio article,
@@ -87,7 +87,7 @@
   align-items: center;
   justify-content: center;
   gap: .125rem;
-  width: 48px;
+  min-width: 48px;
   min-height: 48px;
   padding: .125rem;
   border: 0;
@@ -99,21 +99,17 @@
   font-size: .6875rem;
   line-height: 1.15;
 }
-/* Shared Settings gear from Mind Your Digits. It follows the button's
-   foreground color and keeps its own aspect ratio and stroke geometry. */
-#settingsBtn svg {
+/* File and Settings share one icon size at each breakpoint. A font glyph
+   would introduce a separate line height and shift the label below it.
+   The three bars are centered on the gear hub at y=11.5 in both viewBoxes. */
+.app-action > svg {
+  display: block;
   width: 20px;
   height: 20px;
   flex: none;
 }
 @media (min-width: 600px) {
-  #settingsBtn svg { width: 26px; height: 26px; }
-}
-
-/* File retains its Unicode menu symbol. */
-.action-symbol {
-  font: 1.5rem/1 system-ui, "Segoe UI Symbol", sans-serif;
-  font-variant-emoji: text;
+  .app-action > svg { width: 26px; height: 26px; }
 }
 @media (hover: hover) { .app-action:hover { background: #f3f3f3; } }
 .app-action:active { background: #e3e6e8; }

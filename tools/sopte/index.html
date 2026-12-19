@@ -11,7 +11,7 @@
 <meta name="modified" content="2026-12-18">
 <meta name="publisher" content="dibeneditto.com">
 <meta name="description" content="A privacy-focused, browser-based plain text editor that works offline to open, edit, and save local text files.">
-<meta name="version" content="v20261218.01.40">
+<meta name="version" content="v20261218.01.41">
 <meta name="theme-color" content="#ffffff">
 
 <link rel="canonical" href="https://dibeneditto.com/tools/sopte/">
@@ -22,9 +22,9 @@
 <!-- The uploaded site.css v21 and site.js v3 remain authoritative and unchanged.
      The editor-specific layout is an intentional exception to article chrome. -->
 <link rel="stylesheet" href="/assets/site.css">
-<link rel="stylesheet" href="assets/sopte.css?v=v20261218.01.40">
+<link rel="stylesheet" href="assets/sopte.css?v=v20261218.01.41">
 <script src="/assets/site.js" defer></script>
-<script src="assets/sopte.js?v=v20261218.01.40" defer></script>
+<script src="assets/sopte.js?v=v20261218.01.41" defer></script>
 </head>
 <body class="sopte-page">
 
@@ -38,7 +38,9 @@
     <h1>SOPTE</h1>
     <div class="app-actions" role="group" aria-label="Editor menus">
       <button id="fileMenuBtn" class="app-action" type="button" aria-haspopup="dialog" aria-controls="fileDialog" aria-expanded="false">
-        <span class="action-symbol" aria-hidden="true">☰</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 5h16 M4 11.5h16 M4 18h16"/>
+        </svg>
         <span>File</span>
       </button>
       <button id="settingsBtn" class="app-action" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" aria-expanded="false">
