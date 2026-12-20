@@ -1,1 +1,910 @@
+<!doctype html>
+<!--
+    Mind Your Digits | v20261220.04.04
+    Installable offline application: HTML structure, CSS presentation, JavaScript behavior.
+    Shared site styles load first. The game stylesheet restores the compact play surface.
+    Keep the existing localStorage keys and iOS audio lifecycle compatible.
+    CSS order and JavaScript initialization order are deliberate.
+-->
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+        <title>Mind Your Digits — Digit memorization training | Lukas W. DiBeneditto</title>
+        <meta name="author" content="Lukas W. DiBeneditto" />
+        <meta name="created" content="2026-12-08" />
+        <meta name="modified" content="2026-12-20" />
+        <meta name="publisher" content="dibeneditto.com" />
+        <meta
+            name="description"
+            content="Digit memorization training. Practice numerical recall with adaptive challenges, memory techniques and positive feedback. No accounts or tracking."
+        />
+        <meta name="version" content="v20261220.04.04" />
+        <meta name="theme-color" content="#101820" />
 
+        <link rel="canonical" href="https://dibeneditto.com/tools/mind-your-digits/" />
+        <link rel="icon" type="image/png" href="assets/icon-192.png" />
+        <link rel="apple-touch-icon" href="assets/icon-192.png" />
+        <link rel="manifest" href="manifest.webmanifest" />
+
+        <link rel="stylesheet" href="/assets/site.css" />
+        <link rel="stylesheet" href="assets/mind-your-digits.css?v=v20261220.04.04" />
+        <script defer src="/assets/site.js"></script>
+        <script defer src="assets/mind-your-digits.js?v=v20261220.04.04"></script>
+        <script defer src="assets/offline.js?v=v20261220.04.04"></script>
+    </head>
+    <body class="myd-page">
+        <a class="skip-link" href="#arena">Skip to game</a>
+        <main id="main-content" class="shell">
+            <noscript>Enable JavaScript to play Mind Your Digits.</noscript>
+            <p
+                id="historySaveWarning"
+                role="alert"
+                hidden
+                style="color: var(--warm); font-size: 1rem"
+            ></p>
+
+            <!-- Keep the primary controls outside the changing game phases. -->
+            <header class="gameHeader">
+                <div><h1 class="wordmark">Mind Your Digits</h1></div>
+                <div class="headerActions">
+                    <button
+                        type="button"
+                        class="gear"
+                        id="endSession"
+                        aria-label="Finish session"
+                        aria-haspopup="dialog"
+                        aria-controls="sessionSummary"
+                    >
+                        <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                        >
+                            <path d="M5 21V3m0 1c4-4 8 4 14 0v11c-6 4-10-4-14 0" />
+                        </svg>
+                        <span class="actionLabel">Finish</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="gear"
+                        id="restart"
+                        aria-label="Reset game"
+                        title="Reset game"
+                    >
+                        <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                        >
+                            <path d="M3 11a9 9 0 1 1 2.6 7.4M3 4v7h7" />
+                        </svg>
+                        <span class="actionLabel">Reset</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="gear"
+                        id="openSettings"
+                        aria-label="Settings"
+                        aria-haspopup="dialog"
+                        aria-expanded="false"
+                        aria-controls="gameSettings"
+                    >
+                        <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.65"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                        >
+                            <path
+                                d="M12 2.5h2l.6 2.5 1.6.9 2.5-.7 2 3.4-1.8 1.8v1.9l1.8 1.8-2 3.4-2.5-.7-1.6.9-.6 2.8h-4l-.6-2.8-1.6-.9-2.5.7-2-3.4 1.8-1.8v-1.9L3.3 8.6l2-3.4 2.5.7L9.4 5l.6-2.5z"
+                            />
+                            <circle cx="12" cy="11.5" r="3.4" />
+                        </svg>
+                        <span class="actionLabel">Settings</span>
+                    </button>
+                </div>
+            </header>
+
+            <!-- The game script populates the keypad and updates this region in place. -->
+            <section id="arena" tabindex="-1" class="arena" aria-label="Memory game">
+                <div class="arenaToolbar">
+                    <button
+                        type="button"
+                        class="stat digitSetting"
+                        id="openDigits"
+                        aria-haspopup="dialog"
+                        aria-expanded="false"
+                        aria-controls="digitPicker"
+                        aria-label="Change number of digits: 3"
+                    >
+                        <strong id="statLevel">3</strong>
+                        <span>
+                            Digits
+                            <svg
+                                width="12"
+                                height="12"
+                                viewBox="0 0 16 16"
+                                aria-hidden="true"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.6"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                            >
+                                <path d="m4 6 4 4 4-4" />
+                            </svg>
+                        </span>
+                    </button>
+                    <span class="arenaProgress">
+                        <span id="setMarks" aria-hidden="true"></span>
+                        <span id="masteryProgress">0 / 3 correct</span>
+                    </span>
+                </div>
+                <div class="display" id="display">
+                    <div class="digits" id="answerSpace" aria-hidden="true"></div>
+                    <div class="digits" id="digits" role="img" aria-label="Example number"></div>
+                </div>
+                <p class="phase" id="phase">Ready to play</p>
+                <h2 class="stageTitle" id="stageTitle" tabindex="-1">Memorize the number</h2>
+                <p class="detail" id="detail">
+                    It disappears. Enter it from memory. Tap the game area or press a number key to
+                    start.
+                </p>
+                <div class="timer" id="timer" hidden aria-hidden="true">
+                    <div id="timerFill"></div>
+                </div>
+                <p class="answerCount" id="answerCount" hidden></p>
+                <div class="review" id="review" hidden></div>
+                <div id="partial" class="partial" hidden>
+                    <strong id="partialText"></strong>
+                    <div class="partialTrack" aria-hidden="true"><div id="partialFill"></div></div>
+                </div>
+                <div
+                    class="keypad"
+                    id="keypad"
+                    role="group"
+                    hidden
+                    aria-label="Number keypad"
+                ></div>
+                <span id="actionHome" hidden></span>
+                <button class="primary" id="action">Start</button>
+                <button class="primary" type="button" id="checkAnswer" hidden>Check answer</button>
+                <button class="secondary" id="skip" hidden>Let me peek again</button>
+                <aside
+                    id="trainingCard"
+                    class="trainingCard"
+                    hidden
+                    aria-label="Learning and challenge choices"
+                ></aside>
+                <aside class="coach" id="coach" hidden aria-label="Memory insight"></aside>
+                <span
+                    class="sr-only"
+                    role="status"
+                    id="announcement"
+                    aria-live="polite"
+                    aria-atomic="true"
+                ></span>
+            </section>
+            <div class="confetti" id="confetti" aria-hidden="true" hidden></div>
+            <details class="sessionStats" id="sessionStats">
+                <summary>
+                    <span>Session stats</span>
+                    <span class="summaryStreak">
+                        Streak
+                        <strong id="statStreak">0</strong>
+                    </span>
+                </summary>
+                <div class="stats" role="group" aria-label="Game statistics">
+                    <div class="stat">
+                        <strong id="statBest">—</strong>
+                        <span>Personal best</span>
+                    </div>
+                    <div class="stat">
+                        <strong id="mastered">—</strong>
+                        <span>Digits completed</span>
+                    </div>
+                    <div class="stat">
+                        <strong id="statAccuracy">—</strong>
+                        <span>Session accuracy</span>
+                    </div>
+                </div>
+                <div
+                    class="streakbar"
+                    id="streakBar"
+                    data-active="false"
+                    role="group"
+                    aria-label="Session streaks"
+                >
+                    <span>
+                        Best streak
+                        <strong id="statBestStreak">0</strong>
+                    </span>
+                </div>
+                <p id="setNote" hidden>
+                    An earlier correct answer moved out of your last five tries.
+                </p>
+                <div class="history">
+                    <span id="roundLabel">Round 1 · Step 1 of 3</span>
+                    <div
+                        class="historyDots"
+                        id="history"
+                        role="group"
+                        aria-label="Current set, oldest answer first"
+                    ></div>
+                </div>
+            </details>
+            <!-- Keep analysis, installation and website navigation off the play surface. -->
+            <dialog id="gameSettings" aria-labelledby="settingsTitle">
+                <div class="settingsHeader">
+                    <h2 id="settingsTitle">Settings</h2>
+                    <button
+                        type="button"
+                        id="closeSettings"
+                        class="gear"
+                        aria-label="Close settings"
+                        autofocus
+                    >
+                        ×
+                    </button>
+                </div>
+                <div class="settingsScroll">
+                    <span class="sr-only" role="status" id="settingsStatus"></span>
+                    <div class="settings" role="group" aria-label="Game settings">
+                        <button class="toggle" id="sound" aria-pressed="true">
+                            <svg
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                aria-hidden="true"
+                            >
+                                <path
+                                    d="M3 9v6h4l5 4V5L7 9H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"
+                                />
+                            </svg>
+                            <span>Sound on</span>
+                        </button>
+                        <button type="button" class="toggle" id="testSound">Test sound</button>
+                        <p
+                            id="soundStatus"
+                            class="accessNote"
+                            role="status"
+                            aria-live="polite"
+                            hidden
+                        ></p>
+                        <button class="toggle" id="color" aria-pressed="true">
+                            <svg
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                aria-hidden="true"
+                            >
+                                <circle cx="8" cy="9" r="4" />
+                                <circle cx="16" cy="9" r="4" />
+                                <circle cx="12" cy="16" r="4" />
+                            </svg>
+                            <span>Color on</span>
+                        </button>
+                        <button class="toggle" id="insights" aria-pressed="true">
+                            <span>Memory insights on</span>
+                        </button>
+                        <button class="toggle" id="tips" aria-pressed="true">
+                            <span>Memory tips on</span>
+                        </button>
+                        <button class="toggle access-setting" id="untimed" aria-pressed="false">
+                            <span>Timer off</span>
+                        </button>
+                        <button class="toggle access-setting" id="shortcuts" aria-pressed="true">
+                            <span>Keyboard shortcuts on</span>
+                        </button>
+                        <button
+                            type="button"
+                            class="toggle access-setting"
+                            id="patterns"
+                            aria-describedby="sequenceModeHelp"
+                            aria-pressed="false"
+                        >
+                            <span>Easy patterns off</span>
+                        </button>
+                        <button class="toggle access-setting" id="celebrations" aria-pressed="true">
+                            <span>Fireworks on</span>
+                        </button>
+                        <button
+                            type="button"
+                            class="toggle access-setting"
+                            id="autoSubmit"
+                            aria-pressed="false"
+                            aria-describedby="submitHelp"
+                        >
+                            <span>Auto-submit off</span>
+                        </button>
+                    </div>
+                    <details class="settingsHelp">
+                        <summary>Settings help</summary>
+                        <p id="submitHelp" class="accessNote">
+                            <strong>Auto-submit:</strong>
+                            Leave this off to review your digits before you press Enter or tap Check
+                            answer. Turn it on to submit as soon as you enter the last digit.
+                            Changes apply to the next number.
+                        </p>
+                        <p id="tipsHelp" class="accessNote">
+                            <strong>Memory tips:</strong>
+                            Learn ways to remember numbers. Turn tips off for less text on the game
+                            screen.
+                        </p>
+                        <p class="accessNote">
+                            <strong>Memory insights:</strong>
+                            Get feedback about mistakes you make repeatedly. You can turn insights
+                            on or off independently of tips.
+                        </p>
+                        <p class="accessNote">
+                            <strong>Color:</strong>
+                            Turn this off to show white digits and use shades of gray throughout the
+                            game, including buttons and fireworks.
+                        </p>
+                        <p id="sequenceModeHelp" class="accessNote">
+                            <strong>Easy patterns:</strong>
+                            Turn this on to practice with repeated digits, like 1122 or 777. Turn it
+                            off for standard numbers, where neighboring digits always differ. Each
+                            mode has its own achievements. Finish your current answer before
+                            switching.
+                        </p>
+                        <p class="accessNote">
+                            <strong>Timer:</strong>
+                            Start without a timer. Turn it on for a speed challenge. Only study time
+                            is limited.
+                        </p>
+                        <p class="accessNote">
+                            <strong>Keyboard shortcuts:</strong>
+                            Turn these off to disable game shortcuts. You can still use Tab and
+                            Enter to navigate and select buttons.
+                        </p>
+                        <p class="note" id="hint">
+                            <strong>Progress:</strong>
+                            Learn a technique, practice it, then choose your next challenge. You
+                            have unlimited tries and keep earned achievements.
+                        </p>
+                    </details>
+                    <details class="analysis" id="trainingProgress">
+                        <summary>Achievements &amp; memory tips</summary>
+                        <div id="progressBody" class="lessonList"></div>
+                    </details>
+
+                    <!-- The selected timer and color filters also apply to hourly analysis. -->
+                    <details class="analysis" id="analysis">
+                        <summary>Memory analysis</summary>
+                        <p id="correctionSummary" class="muted"></p>
+                        <div id="analysisBody"></div>
+                        <label for="analysisTiming">Timer:</label>
+                        <select id="analysisTiming">
+                            <option value="untimed">No timer</option>
+                            <option value="timed">With timer</option>
+                        </select>
+                        <br />
+                        <label for="analysisMode">Digit colors:</label>
+                        <select id="analysisMode">
+                            <option value="color">Color</option>
+                            <option value="plain">No color</option>
+                        </select>
+                        <div id="analysisDetail"></div>
+                        <details id="hourlyAnalysis" class="analysis hourlyAnalysis">
+                            <summary>Errors by time of day</summary>
+                            <p class="muted">
+                                <strong>Local time:</strong>
+                                Results use the local time when you finished each answer. The timer
+                                and color filters above also apply here.
+                            </p>
+                            <div class="hourFilters">
+                                <label for="hourLength">
+                                    Number length
+                                    <select id="hourLength">
+                                        <option value="all">All lengths</option>
+                                    </select>
+                                </label>
+                                <label for="hourPractice">
+                                    Practice type
+                                    <select id="hourPractice">
+                                        <option value="standard">Standard rounds</option>
+                                        <option value="lesson">First examples</option>
+                                        <option value="easy">Easy patterns</option>
+                                        <option value="retry">Extra practice</option>
+                                        <option value="all">All completed answers</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <div id="hourlyBody"></div>
+                            <label for="hourDetailSelect">
+                                Explore an hour
+                                <select id="hourDetailSelect"></select>
+                            </label>
+                            <div id="hourDetailBody"></div>
+                            <p class="muted">
+                                <strong>Comparisons:</strong>
+                                Compare similar lengths and settings. Small samples, practice order
+                                and study time can affect the results. An hourly pattern does not
+                                establish a cause.
+                            </p>
+                        </details>
+                        <section class="historyTools" aria-label="Saved memory data">
+                            <h3>Saved memory data</h3>
+                            <p
+                                id="historyStorageStatus"
+                                class="muted"
+                                role="status"
+                                aria-live="polite"
+                            ></p>
+                            <div class="historyActions">
+                                <button type="button" class="quiet" id="exportHistory">
+                                    Export CSV
+                                </button>
+                                <button type="button" class="quiet" id="importHistory">
+                                    Import CSV
+                                </button>
+                            </div>
+                            <input type="file" id="historyFile" accept=".csv,text/csv" hidden />
+                            <p
+                                id="historyTransferStatus"
+                                class="muted"
+                                role="status"
+                                aria-live="polite"
+                            ></p>
+                            <p class="muted">
+                                <strong>CSV files:</strong>
+                                Export saves every recorded answer, regardless of the filters above.
+                                Import merges records without counting the same saved record twice.
+                                Number and answer fields use a text prefix to preserve zeros and
+                                long numbers in spreadsheets.
+                            </p>
+                            <p class="muted">
+                                <strong>Storage:</strong>
+                                History is saved in this browser after each answer. Export backups
+                                before clearing browser data, switching devices or changing the
+                                website address. Private browsing and some file previews may not
+                                retain storage.
+                            </p>
+                            <button type="button" class="quiet" id="clearAnalysis">
+                                Clear memory history
+                            </button>
+                            <p class="muted">
+                                <strong>Analysis:</strong>
+                                The accuracy tables and long-term coaching use standard rounds only,
+                                excluding first examples and extra practice. Nothing is sent online.
+                            </p>
+                        </section>
+                    </details>
+                    <details class="about">
+                        <summary>About &amp; how it works</summary>
+                        <p>
+                            <strong>Digit memorization training:</strong>
+                            Learn ways to remember numbers, such as phone numbers and verification
+                            codes. This game practices remembering digits in order. Better scores do
+                            not necessarily mean better memory in everyday life.
+                        </p>
+                        <p>
+                            <strong>How to play:</strong>
+                            Study the number, tap “I’m ready,” then enter the digits in the same
+                            order. Review your entry while the number stays hidden. Use Backspace to
+                            remove the last digit or Clear to start over. Press Enter or tap Check
+                            answer when you are ready. Turn on Auto-submit in Settings to skip
+                            review.
+                        </p>
+                        <p>
+                            <strong>Completing a level:</strong>
+                            Recall three whole numbers correctly in your last five scored tries.
+                            Three straight wins count right away. A miss resets your streak. Earlier
+                            wins still count until they leave the last five. Each completed level
+                            starts a fresh set.
+                        </p>
+                        <p>
+                            <strong>Mastery:</strong>
+                            Complete the same challenge on three different days. The days can be
+                            weeks apart. Each length, color setting, timer speed and number style
+                            has its own progress. Check Achievements &amp; memory tips to see your
+                            days. Finishing a session clears unfinished sets and keeps earned days.
+                        </p>
+                        <p>
+                            <strong>Accuracy:</strong>
+                            Session accuracy counts whole numbers you recalled exactly. Edits before
+                            submission have no penalty. Memory analysis counts each Backspace or
+                            Clear that removes digits as one correction. Only your final answer is
+                            graded. Digit accuracy counts digits in the right position. Swapping two
+                            neighbors is one ordering mistake with two positions wrong. A personal
+                            best is your longest exact standard number for that color and timer
+                            mode.
+                        </p>
+                        <p>
+                            <strong>Choosing a challenge:</strong>
+                            The timer limits study time only. After four scored tries, the game
+                            looks at up to eight recent answers at the same difficulty. Below 65%
+                            digit accuracy, it may suggest one fewer digit. From 65% to under 80%,
+                            it may offer more time. Three large misses in a row can trigger help
+                            sooner. Close calls can prompt a tip. You always choose whether to
+                            change difficulty.
+                        </p>
+                        <p>
+                            <strong>Practice:</strong>
+                            Peeks and retries let you study again without a timer. They stay in
+                            history and leave scores, streaks and progress unchanged. The opening
+                            example counts when the timer is off. With the timer on, that example is
+                            an unscored warm-up.
+                        </p>
+                        <p>
+                            <strong>Achievements:</strong>
+                            Earn titles at 3, 5, 7, 9, 12, 15 and 18 digits. At 18 digits, you
+                            become a Mind Your Digits Champion for that challenge. Standard numbers
+                            and easy patterns have separate achievements. Keep practicing after
+                            completing a goal to start another set of three.
+                        </p>
+                        <p>
+                            <strong>Controls:</strong>
+                            Tap Digits to change the number length. Reset starts a new game without
+                            deleting saved scores or achievements. Finish ends your game and lets
+                            you save your score. On a keyboard, type digits to answer or move on.
+                            Backspace removes the last digit. Delete clears your answer. Opening
+                            Settings or leaving the app while studying pauses the round without
+                            penalty.
+                        </p>
+                        <p>
+                            <strong>Memory insights:</strong>
+                            The game looks for repeated mistakes after at least 20 eligible rounds
+                            with the same color and timer settings. They appear at most once every
+                            five rounds. Memory analysis also compares positions from the start and
+                            end of a number. Longer-term analysis of the second-to-last digit
+                            requires repeated mistakes on numbers with seven or more digits. These
+                            observations cannot diagnose a memory problem. Your results stay on this
+                            device.
+                        </p>
+                        <p>
+                            <strong>Research on memory strategies:</strong>
+                            <a
+                                href="https://doi.org/10.1126/science.7375930"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                            >
+                                Ericsson, Chase &amp; Faloon (1980)
+                            </a>
+                            and
+                            <a
+                                href="https://doi.org/10.1037/0033-295X.63.2.81"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                            >
+                                Miller (1956)
+                            </a>
+                            .
+                        </p>
+                    </details>
+
+                    <details class="settingsHelp" id="offline">
+                        <summary>Installation and offline play</summary>
+                        <p id="offlineStatus" role="status">Checking offline availability…</p>
+                        <div id="installHelp">
+                            <button type="button" id="installApp" class="quiet" hidden>
+                                Install Mind Your Digits
+                            </button>
+                            <p>
+                                <strong>iPhone or iPad:</strong>
+                                Open this page in Safari, tap Share, then Add to Home Screen. Turn
+                                on Open as Web App if shown, then tap Add.
+                            </p>
+                            <p>
+                                <strong>Chrome or Edge:</strong>
+                                Look for the install option in the address bar or browser menu.
+                            </p>
+                        </div>
+                        <p>
+                            <strong>Offline play:</strong>
+                            Open the app online once and check for “Ready for offline play” here.
+                            Website links need a connection.
+                        </p>
+                        <p>
+                            <strong>Moving your history:</strong>
+                            Use Export CSV and Import CSV under Memory analysis.
+                        </p>
+                    </details>
+                    <details class="website-navigation settingsHelp">
+                        <summary>Website navigation</summary>
+                        <a href="/">Lukas W. DiBeneditto</a>
+                        <nav class="website-links" aria-label="Website sections">
+                            <a href="/projects/">Projects</a>
+                            <a href="/research/">Research</a>
+                            <a href="/tools/">Tools</a>
+                            <a href="/art/">Art</a>
+                            <a href="/notes/">Notes</a>
+                        </nav>
+                        <nav class="website-links" aria-label="Website information">
+                            <a href="/about/">About</a>
+                            <a href="/contact/">Contact</a>
+                            <a href="/privacy/">Privacy</a>
+                            <a href="/terms/">Terms</a>
+                        </nav>
+                    </details>
+
+                    <footer class="appFooter">
+                        <strong class="wordmark">Mind Your Digits</strong>
+                        <span>Digit memorization training</span>
+                        <span>
+                            ©
+                            <a href="https://dibeneditto.com/">dibeneditto.com</a>
+                        </span>
+                        <span>v20261220.04.04</span>
+                        <span>No accounts · No tracking</span>
+                    </footer>
+                </div>
+            </dialog>
+
+            <!-- The picker uses one button per supported sequence length. -->
+            <dialog
+                id="digitPicker"
+                aria-labelledby="digitPickerTitle"
+                aria-describedby="digitPickerHelp"
+            >
+                <div class="settingsHeader">
+                    <h2 id="digitPickerTitle">Number of digits</h2>
+                    <button
+                        type="button"
+                        class="gear"
+                        id="closeDigits"
+                        aria-label="Close digit selector"
+                    >
+                        ×
+                    </button>
+                </div>
+                <div class="settingsScroll">
+                    <p id="digitPickerHelp">
+                        Choose how many digits to remember. Your streak and achievements stay.
+                    </p>
+                    <div id="digitChoices" role="group" aria-label="Number of digits">
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="1"
+                            aria-label="1 digit"
+                            aria-pressed="false"
+                        >
+                            1
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="2"
+                            aria-label="2 digits"
+                            aria-pressed="false"
+                        >
+                            2
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="3"
+                            aria-label="3 digits"
+                            aria-pressed="true"
+                        >
+                            3
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="4"
+                            aria-label="4 digits"
+                            aria-pressed="false"
+                        >
+                            4
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="5"
+                            aria-label="5 digits"
+                            aria-pressed="false"
+                        >
+                            5
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="6"
+                            aria-label="6 digits"
+                            aria-pressed="false"
+                        >
+                            6
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="7"
+                            aria-label="7 digits"
+                            aria-pressed="false"
+                        >
+                            7
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="8"
+                            aria-label="8 digits"
+                            aria-pressed="false"
+                        >
+                            8
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="9"
+                            aria-label="9 digits"
+                            aria-pressed="false"
+                        >
+                            9
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="10"
+                            aria-label="10 digits"
+                            aria-pressed="false"
+                        >
+                            10
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="11"
+                            aria-label="11 digits"
+                            aria-pressed="false"
+                        >
+                            11
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="12"
+                            aria-label="12 digits"
+                            aria-pressed="false"
+                        >
+                            12
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="13"
+                            aria-label="13 digits"
+                            aria-pressed="false"
+                        >
+                            13
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="14"
+                            aria-label="14 digits"
+                            aria-pressed="false"
+                        >
+                            14
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="15"
+                            aria-label="15 digits"
+                            aria-pressed="false"
+                        >
+                            15
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="16"
+                            aria-label="16 digits"
+                            aria-pressed="false"
+                        >
+                            16
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="17"
+                            aria-label="17 digits"
+                            aria-pressed="false"
+                        >
+                            17
+                        </button>
+                        <button
+                            type="button"
+                            class="digitChoice"
+                            data-length="18"
+                            aria-label="18 digits"
+                            aria-pressed="false"
+                        >
+                            18
+                        </button>
+                    </div>
+                </div>
+            </dialog>
+
+            <!-- The session score is independent of the optional initials and leaderboard entry. -->
+            <dialog id="sessionSummary" aria-labelledby="finishTitle">
+                <div class="settingsHeader">
+                    <h2 id="finishTitle">Session complete</h2>
+                    <button
+                        type="button"
+                        class="gear"
+                        id="closeSummary"
+                        aria-label="Close session summary"
+                    >
+                        ×
+                    </button>
+                </div>
+                <div class="settingsScroll">
+                    <div class="finishHero">
+                        <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                        >
+                            <path
+                                d="M8 3h8v6a4 4 0 0 1-8 0V3ZM8 5H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v6m-4 2h8"
+                            />
+                        </svg>
+                        <h3 id="finishGreeting" style="margin: 4px 0">Well played!</h3>
+                        <strong id="finishBest">—</strong>
+                        <p>Most digits remembered in this game</p>
+                        <p id="finishEncourage">You made time to practice.</p>
+                    </div>
+                    <div class="finishMetrics" id="finishMetrics"></div>
+                    <form class="scoreForm" id="scoreForm">
+                        <label for="scoreInitials">Your initials (optional)</label>
+                        <input
+                            id="scoreInitials"
+                            name="initials"
+                            maxlength="3"
+                            placeholder="AAA"
+                            autocomplete="off"
+                            autocapitalize="characters"
+                            spellcheck="false"
+                            aria-describedby="scorePrivacy"
+                        />
+                        <p class="note" id="scorePrivacy" style="margin: 0">
+                            Up to three letters. Your scores stay on this device, with a separate
+                            score for each type of challenge.
+                        </p>
+                        <button type="submit" class="primary" id="saveScore">Save score</button>
+                        <p class="scoreMessage" id="scoreMessage" role="status"></p>
+                    </form>
+                    <section class="scoreBoard" aria-labelledby="boardTitle">
+                        <h3 id="boardTitle">Hall of Fame</h3>
+                        <label for="scoreCategory">Challenge type</label>
+                        <select id="scoreCategory"></select>
+                        <div id="scoreRows"></div>
+                        <p class="note">
+                            Top 10 for each challenge type. Scores are ranked by the highest digit
+                            level completed, then the longest correct number, then the percentage of
+                            correct answers. Timer speeds may differ. Lesson examples count only
+                            toward scores without a timer.
+                        </p>
+                    </section>
+                    <div class="finishButtons">
+                        <button type="button" class="primary" id="playAgain">Play again</button>
+                        <button type="button" class="secondary" id="doneSummary">Done</button>
+                    </div>
+                </div>
+            </dialog>
+        </main>
+    </body>
+</html>

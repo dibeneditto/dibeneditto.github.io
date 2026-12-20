@@ -1,0 +1,2761 @@
+/* Mind Your Digits v20261220.04.04 */
+
+/* The shared site stylesheet loads first. Base rules are grouped by component.
+   Screen size adjustments follow the components. User accessibility settings
+   come last so narrow and wide layouts respect them equally. */
+
+/* Keep the same names in both themes. The game refers to digit colors by
+   index for numbers, title letters, keypad labels and fireworks. */
+:root {
+    --accent: #8ee3ce;
+    --bad: #ffbcad;
+    --bg: #101820;
+    --coach-bg: #172e33;
+    --coach-border: #405b60;
+    --color-bg: #473557;
+    --correct-bg: #203c32;
+    --divider: #344651;
+    --ease-bg: #24494a;
+    --error-bg: #553a2d;
+    --feedback-ink: #102338;
+    --gear-hover: #263945;
+    --glow: #a0e6b91a;
+    --good: #a0e6b9;
+    --help-text: #d8e4e9;
+    --hover-border: #a4bbc7;
+    --ink: #102b29;
+    --key-bg: #223540;
+    --key-hover: #2c414e;
+    --length-bg: #22483b;
+    --line: #829aa7;
+    --missed-bg: #3c3429;
+    --muted: #b4c6cf;
+    --panel: #19252f;
+    --peek-bg: #49372d;
+    --peek-border: #bca58e;
+    --peek-text: #ffe2bf;
+    --picker-border: #8499a5;
+    --retry-bg: #36414f;
+    --rocket-tip: #fff5cf;
+    --score-bg: #14212a;
+    --selected-bg: #17322f;
+    --spark-tip: #fff4d2;
+    --stat-bg: #15212a;
+    --stat-border: #2a3c47;
+    --subtle-border: #40535f;
+    --text: #f0f6f7;
+    --time-bg: #29415c;
+    --training-border: #718990;
+    --utility-text: #e4ebf0;
+    --warm: #ffd59a;
+    --digit-0: #cbd2da;
+    --digit-1: #ffffff;
+    --digit-2: #ffe16b;
+    --digit-3: #f5a6d2;
+    --digit-4: #ff9999;
+    --digit-5: #91b9ff;
+    --digit-6: #80d9e9;
+    --digit-7: #8cdb91;
+    --digit-8: #c5a0ff;
+    --digit-9: #aeb2b9;
+}
+
+:root[data-color='false'] {
+    --accent: #d3d3d3;
+    --bad: #cccccc;
+    --bg: #171717;
+    --coach-bg: #2b2b2b;
+    --coach-border: #565656;
+    --color-bg: #3c3c3c;
+    --correct-bg: #373737;
+    --divider: #444444;
+    --ease-bg: #434343;
+    --error-bg: #404040;
+    --feedback-ink: #222222;
+    --gear-hover: #373737;
+    --glow: #d6d6d61a;
+    --good: #d6d6d6;
+    --help-text: #e2e2e2;
+    --hover-border: #b7b7b7;
+    --ink: #272727;
+    --key-bg: #333333;
+    --key-hover: #3e3e3e;
+    --length-bg: #414141;
+    --line: #969696;
+    --missed-bg: #353535;
+    --muted: #c3c3c3;
+    --panel: #242424;
+    --peek-bg: #3b3b3b;
+    --peek-border: #a9a9a9;
+    --peek-text: #e6e6e6;
+    --picker-border: #969696;
+    --retry-bg: #404040;
+    --rocket-tip: #f5f5f5;
+    --score-bg: #1f1f1f;
+    --selected-bg: #2d2d2d;
+    --spark-tip: #f4f4f4;
+    --stat-bg: #202020;
+    --stat-border: #3a3a3a;
+    --subtle-border: #505050;
+    --text: #f5f5f5;
+    --time-bg: #3f3f3f;
+    --training-border: #858585;
+    --utility-text: #eaeaea;
+    --warm: #dbdbdb;
+    --digit-0: #d1d1d1;
+    --digit-1: #ffffff;
+    --digit-2: #e2e2e2;
+    --digit-3: #bebebe;
+    --digit-4: #b5b5b5;
+    --digit-5: #b8b8b8;
+    --digit-6: #cccccc;
+    --digit-7: #c9c9c9;
+    --digit-8: #b1b1b1;
+    --digit-9: #b2b2b2;
+}
+
+/* 01 / Page and shared controls */
+
+:root {
+    color-scheme: dark;
+    font-family:
+        system-ui,
+        -apple-system,
+        BlinkMacSystemFont,
+        'Segoe UI',
+        sans-serif;
+    font-variant-numeric: tabular-nums;
+    --font-small: 0.875rem;
+    --font-body: 1rem;
+    --font-compact-label: 0.75rem;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    min-height: 100dvh;
+}
+
+button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled {
+    cursor: default;
+    opacity: 0.48;
+}
+
+button[hidden],
+[hidden] {
+    display: none !important;
+}
+
+a {
+    color: var(--muted);
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+.shell {
+    width: min(100%, 540px);
+    margin: auto;
+    padding: 12px max(16px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom))
+        max(16px, env(safe-area-inset-left));
+    padding-top: 7px;
+}
+
+h1 {
+    margin: 0;
+    font-size: clamp(1.8rem, 7vw, 2.45rem);
+    letter-spacing: -0.05em;
+    line-height: 1.05;
+}
+
+.stat {
+    background: var(--stat-bg);
+    border: 1px solid var(--stat-border);
+    border-radius: 12px;
+    padding: 10px 9px;
+    text-align: center;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.stat strong {
+    display: block;
+    font-size: 1.55rem;
+    line-height: 1.1;
+}
+
+.stat span {
+    color: var(--muted);
+    font-size: 0.72rem;
+}
+
+.primary {
+    width: 100%;
+    border: 0;
+    border-radius: 12px;
+    background: var(--accent);
+    color: var(--ink);
+    font-weight: 800;
+    font-size: 1rem;
+    padding: 10px 14px;
+    min-height: 48px;
+}
+
+.secondary {
+    width: 100%;
+    min-height: 46px;
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    font-weight: 650;
+    color: var(--muted);
+    margin-top: 0;
+}
+
+.note {
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 14px 2px 0;
+}
+
+summary {
+    cursor: pointer;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+/* A fixed chevron avoids font-dependent baselines and duplicate native
+   markers. Only the immediate parent controls a nested arrow. */
+summary::-webkit-details-marker {
+    display: none;
+}
+
+summary::before {
+    content: '';
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 0.55rem;
+    height: 0.55rem;
+    margin: 0 0.45rem 0 0.15rem;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
+}
+
+details[open] > summary::before {
+    transform: rotate(45deg);
+}
+
+footer {
+    margin-top: 15px;
+    font-size: 0.72rem;
+    color: var(--muted);
+    text-align: center;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+    outline: 3px solid var(--warm);
+    outline-offset: 2px;
+}
+
+#tipsHelp {
+    margin: 5px 0 9px;
+}
+
+body.myd-page {
+    font: inherit;
+}
+
+.myd-page section {
+    margin-top: 0;
+}
+
+.myd-page a:hover {
+    color: var(--accent);
+}
+
+.myd-page .shell {
+    padding-top: max(6px, env(safe-area-inset-top));
+}
+
+/* 02 / Header and navigation */
+
+.headerActions {
+    display: flex;
+    align-items: center;
+    flex: none;
+    margin-left: auto;
+    gap: 4px;
+}
+
+.gameHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 2px 7px;
+    gap: 8px;
+    flex-wrap: nowrap;
+}
+
+.gear {
+    width: 46px;
+    height: 46px;
+    flex: 0 0 46px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    border-radius: 12px;
+    font-size: 1.8rem;
+    line-height: 1;
+    padding: 0;
+}
+
+.gear svg {
+    width: 25px;
+    height: 25px;
+}
+
+.gear:hover {
+    background: var(--gear-hover);
+}
+
+.headerActions .gear {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    height: auto;
+    width: auto;
+    flex: 0 0 auto;
+    min-width: 48px;
+    min-height: 44px;
+    padding: 3px 5px;
+    gap: 1px;
+    border-radius: 9px;
+}
+
+.headerActions .gear svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+}
+
+.headerActions .actionLabel {
+    line-height: 1.1;
+    font-weight: 500;
+    color: var(--muted);
+    white-space: normal;
+    font-size: var(--font-compact-label);
+}
+
+.gameHeader > div:first-child {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.gameHeader h1 {
+    overflow-wrap: normal;
+    margin: 0;
+    font-size: clamp(1rem, 4.7vw, 1.65rem);
+    line-height: 1.12;
+    text-wrap: balance;
+}
+
+.myd-page .skip-link {
+    color: #202124;
+}
+
+.myd-page .skip-link:hover {
+    color: #202124;
+}
+
+.website-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+}
+
+.website-navigation a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    text-decoration: underline;
+}
+
+.brandWord {
+    white-space: nowrap;
+}
+
+:root[data-color='true'] .brandWord > span {
+    color: var(--letter-color);
+}
+
+/* 03 / Arena and number display */
+
+.arena {
+    border: 1px solid var(--line);
+    background: var(--panel);
+    border-radius: 20px;
+    text-align: center;
+    box-shadow: 0 12px 35px #0002;
+    overflow: visible;
+    padding: 8px 7px 9px;
+}
+
+.phase {
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 750;
+    margin: 0 0 3px;
+    margin-bottom: 2px;
+    font-size: 0.8rem;
+}
+
+.stageTitle {
+    margin: 0;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    font-size: 1.03rem;
+}
+
+.detail {
+    color: var(--muted);
+    line-height: 1.35;
+    margin: 3px 0 6px;
+    min-height: 0;
+}
+
+.display {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 62px;
+    padding: 3px 0 6px;
+}
+
+.digits {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0.075em;
+    font-size: clamp(2.25rem, 10vw, 3.5rem);
+    font-weight: 750;
+    line-height: 1.12;
+    letter-spacing: 0.015em;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.digit {
+    display: inline-block;
+    min-width: 0.59em;
+    text-align: center;
+}
+
+/* Reserve every wrapped line before the first keystroke. The hidden zeros share the answer grid cell. */
+#answerSpace {
+    display: none;
+}
+
+.arena[data-phase='recall'] .display {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.arena[data-phase='recall'] .digits {
+    grid-area: 1 / 1;
+}
+
+.arena[data-phase='recall'] #answerSpace {
+    display: flex;
+    visibility: hidden;
+    pointer-events: none;
+    user-select: none;
+}
+
+.placeholder {
+    font-weight: 450;
+    letter-spacing: 0.14em;
+    font-size: 1.3rem;
+    color: var(--muted);
+}
+
+.timer {
+    height: 5px;
+    background: var(--divider);
+    border-radius: 99px;
+    overflow: hidden;
+    margin: 0 0 8px;
+}
+
+.timer > div {
+    height: 100%;
+    background: var(--accent);
+    width: 100%;
+    transform-origin: left center;
+    transform: scaleX(0);
+}
+
+.arena[data-continue='true'] {
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+details {
+    margin-top: 15px;
+    color: var(--muted);
+    font-size: 0.8rem;
+    line-height: 1.6;
+}
+
+details p {
+    margin: 0 0 10px;
+}
+
+.digitSetting {
+    color: var(--text);
+    font: inherit;
+    min-width: 0;
+    min-height: 44px;
+    width: 100%;
+    border-color: var(--picker-border);
+    touch-action: manipulation;
+}
+
+.digitSetting:hover {
+    background: var(--key-bg);
+}
+
+.digitSetting span svg {
+    vertical-align: middle;
+}
+
+.digitSetting:active {
+    background: var(--key-hover);
+}
+
+.arenaToolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: left;
+    margin: 0 0 3px;
+    padding: 0 1px;
+}
+
+.arenaToolbar .digitSetting {
+    width: auto;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 5px 9px;
+    border-radius: 9px;
+    min-height: 44px;
+}
+
+.arenaToolbar .digitSetting strong {
+    display: inline;
+    font-size: 1.02rem;
+}
+
+/* Wrap the marks as a group before splitting a short timer label. */
+#masteryProgress {
+    display: inline-block;
+    max-width: 100%;
+    text-wrap: balance;
+}
+
+#setMarks {
+    display: inline-block;
+    white-space: nowrap;
+    letter-spacing: 0.08em;
+    font-weight: 700;
+}
+
+.arenaProgress {
+    color: var(--muted);
+    text-align: right;
+    line-height: 1.35;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.arena[data-phase='ready'] .phase,
+.arena[data-phase='lesson'] .phase,
+.arena[data-phase='study'] .phase {
+    display: none;
+}
+
+.arena[data-phase='ready'] .stageTitle,
+.arena[data-phase='lesson'] .stageTitle,
+.arena[data-phase='study'] .stageTitle {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+#display[hidden] {
+    display: none !important;
+}
+
+.arena[data-phase='recall'] .stageTitle {
+    font-size: 1rem;
+}
+
+/* 04 / Keypad and answer review */
+
+.primary:active,
+.key:active {
+    transform: scale(0.98);
+}
+
+.keypad {
+    display: grid;
+    margin: 0 0 6px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.key {
+    border: 1px solid var(--line);
+    background: var(--key-bg);
+    font-weight: 700;
+    line-height: 1;
+    font-size: 2rem;
+    border-radius: 12px;
+    min-width: 0;
+    min-height: clamp(54px, 11dvh, 90px);
+}
+
+.key:hover {
+    background: var(--key-hover);
+    border-color: var(--hover-border);
+}
+
+.key.utility {
+    font-weight: 650;
+    font-size: 1rem;
+    color: var(--utility-text);
+}
+
+.answerCount {
+    color: var(--muted);
+    margin: 0 0 5px;
+}
+
+.review {
+    margin: 0 0 13px;
+    display: grid;
+    gap: 8px;
+    text-align: left;
+}
+
+.reviewRow {
+    display: grid;
+    align-items: center;
+    gap: 6px;
+    grid-template-columns: minmax(0, 72px) minmax(0, 1fr);
+}
+
+.reviewLabel {
+    font-size: 0.74rem;
+    color: var(--muted);
+}
+
+.reviewDigits {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    font-size: clamp(1rem, 4.6vw, 1.45rem);
+    font-weight: 700;
+}
+
+.reviewDigit {
+    min-width: 0.65em;
+    text-align: center;
+    border-bottom: 2px solid transparent;
+}
+
+.reviewDigit.wrong {
+    color: var(--bad);
+    border-color: var(--bad);
+    border-bottom: 3px solid var(--bad);
+}
+
+.reviewDigit.right {
+    color: var(--good);
+}
+
+.partial {
+    margin: 0 0 12px;
+    text-align: left;
+}
+
+.partial strong {
+    color: var(--good);
+    font-size: 1.05rem;
+}
+
+.partialTrack {
+    height: 5px;
+    border-radius: 10px;
+    background: var(--line);
+    overflow: hidden;
+    margin-top: 5px;
+}
+
+.partialTrack div {
+    height: 100%;
+    background: var(--good);
+}
+
+.key:disabled {
+    opacity: 0.58;
+}
+
+.timer,
+.partialTrack {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    height: 7px;
+}
+
+.arena[data-color='true'] .key[data-digit] {
+    color: var(--key-color);
+}
+
+.arena[data-incorrect='true'] #phase {
+    display: none;
+}
+
+.arena[data-incorrect='true'] .stageTitle {
+    margin-top: 7px;
+}
+
+.arena[data-incorrect='true'] .review {
+    background: var(--score-bg);
+    border: 1px solid var(--subtle-border);
+    border-radius: 9px;
+    padding: 8px;
+    gap: 5px;
+    margin: 8px 0 6px;
+}
+
+.arena[data-incorrect='true'] .reviewDigits {
+    font-size: clamp(1.15rem, 5.7vw, 1.75rem);
+    gap: 4px;
+    min-width: 0;
+}
+
+.arena[data-incorrect='true'] .reviewDigit {
+    width: 0.72em;
+    flex: 0 0 0.72em;
+    font-variant-numeric: tabular-nums;
+}
+
+.arena[data-incorrect='true'] .reviewDigit.wrong {
+    border-bottom: 3px solid var(--bad);
+}
+
+.arena[data-incorrect='true'] .reviewRow {
+    align-items: start;
+    gap: 6px;
+    grid-template-columns: 5.9rem minmax(0, 1fr);
+}
+
+.arena[data-incorrect='true'] .reviewLabel {
+    white-space: nowrap;
+    align-self: start;
+    line-height: 1.25;
+    padding-top: 0.3em;
+    font-size: var(--font-small);
+}
+
+.arena[data-incorrect='true'] .detail:empty {
+    display: none;
+}
+
+:root[data-color='false'] .digits:not(.placeholder) .digit,
+:root[data-color='false'] .reviewDigit,
+:root[data-color='false'] .key[data-digit] {
+    color: #fff !important;
+}
+
+.key.utility#back {
+    font-size: 2.1rem;
+    line-height: 1;
+    font-weight: 700;
+}
+
+.key.utility#clear {
+    font-size: var(--font-body);
+}
+
+/* 05 / Practice and completion */
+
+.arena[data-celebrate='true'] {
+    border-color: var(--good);
+    box-shadow: 0 0 24px var(--glow);
+}
+
+.coach {
+    border: 1px solid var(--coach-border);
+    background: var(--coach-bg);
+    border-radius: 12px;
+    padding: 12px;
+    text-align: left;
+    cursor: auto;
+    line-height: 1.45;
+    margin: 12px 0 0;
+}
+
+.coach h3 {
+    color: var(--accent);
+    margin: 0 0 5px;
+}
+
+.coach p {
+    margin: 5px 0;
+}
+
+.coach a {
+    display: inline-block;
+    min-height: 24px;
+}
+
+.trainingCard {
+    border: 1px solid var(--training-border);
+    border-radius: 12px;
+    background: var(--coach-bg);
+    text-align: left;
+    margin: 7px 0 0;
+    padding: 9px 10px;
+    line-height: 1.42;
+}
+
+.trainingCard h3 {
+    color: var(--accent);
+    margin: 0 0 3px;
+}
+
+.trainingCard .example {
+    font-weight: 750;
+    letter-spacing: 0.04em;
+    color: var(--text);
+    font-size: 1.05rem;
+}
+
+.trainingCard button {
+    width: 100%;
+    text-align: left;
+    white-space: normal;
+    margin: 5px 0 0;
+    padding: 7px 10px;
+    min-height: 44px;
+}
+
+.trainingCard button small {
+    display: block;
+    font-weight: 400;
+    color: var(--help-text);
+    font-size: var(--font-small);
+}
+
+.trainingCard .primary {
+    color: var(--ink);
+}
+
+.arena[data-phase='feedback'] .trainingCard {
+    cursor: auto;
+}
+
+.trainingCard button:focus-visible {
+    outline-offset: 2px;
+}
+
+.trainingCard h3:focus {
+    outline: none;
+}
+
+.arena[data-phase='ready'] #action,
+.arena[data-phase='lesson'] #action,
+.arena[data-phase='study'] #action {
+    margin: 0 0 10px;
+    background: var(--accent);
+    color: var(--ink);
+    min-height: 48px;
+    margin-bottom: 7px;
+}
+
+.arena[data-phase='feedback'] #action {
+    background: var(--digit-5);
+    color: var(--feedback-ink);
+}
+
+/* Review takes the same row as Peek. Keep its footprint stable while the
+   player corrects the last digit, including on short mobile screens. */
+#checkAnswer {
+    min-height: 46px;
+    padding-block: 6px;
+}
+
+#skip {
+    background: var(--peek-bg);
+    color: var(--peek-text);
+    border-color: var(--peek-border);
+}
+
+.trainingCard button[data-choice='length'] {
+    background: var(--length-bg);
+    border-color: var(--digit-7);
+    color: var(--text);
+}
+
+.trainingCard button[data-choice='time'] {
+    background: var(--time-bg);
+    border-color: var(--digit-5);
+    color: var(--text);
+}
+
+.trainingCard button[data-choice='color'] {
+    background: var(--color-bg);
+    border-color: var(--digit-8);
+    color: var(--text);
+}
+
+.trainingCard button[data-choice='ease'] {
+    background: var(--ease-bg);
+    border-color: var(--digit-6);
+    color: var(--text);
+}
+
+.trainingCard button[data-choice='standard'],
+.trainingCard button[data-choice='retry'] {
+    background: var(--retry-bg);
+    border-color: var(--digit-9);
+    color: var(--text);
+}
+
+.trainingCard p {
+    margin: 4px 0;
+}
+
+.arena[data-incorrect='true'] .trainingCard {
+    padding: 6px 8px;
+}
+
+.arena[data-incorrect='true'] .trainingCard button {
+    margin: 3px 0;
+    padding: 7px 10px;
+}
+
+.arena[data-tips='false'] .trainingCard[data-tip-only='true'],
+.arena[data-tips='false'] [data-memory-tip] {
+    display: none !important;
+}
+
+.arena[data-complete='true'] #display {
+    display: none;
+}
+
+.arena[data-complete='true'] #phase {
+    color: var(--digit-2) !important;
+}
+
+.arena[data-complete='true'] #action {
+    margin-top: 6px;
+}
+
+.arena[data-celebrate='true'] #phase {
+    display: none;
+}
+
+.arena[data-celebrate='true'] #detail:empty {
+    display: none;
+}
+
+.arena[data-celebrate='true'] .stageTitle {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    font-size: 1.18rem;
+    color: var(--good);
+    margin: 3px 0 0;
+}
+
+/* The final level is also a celebration. Apply its title treatment last. */
+.arena[data-complete='true'] .stageTitle {
+    color: var(--digit-2);
+    font-size: 1.4rem;
+}
+
+.arena[data-celebrate='true'] .stageTitle svg {
+    width: 32px;
+    height: 32px;
+    color: var(--digit-2);
+    flex: none;
+}
+
+.trainingCard.completionCard {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    margin: 4px 0 0;
+    text-align: center;
+}
+
+.completionCard .completionTitle {
+    color: var(--digit-2);
+    font-weight: 750;
+    font-size: 0.95rem;
+    margin: 0 0 9px;
+}
+
+.trainingCard.completionCard button {
+    margin: 0;
+    min-height: 44px;
+    text-align: center;
+    line-height: 1.2;
+    font-size: 0.9rem;
+    padding: 9px 6px;
+}
+
+.trainingCard.completionCard button.completionPrimary {
+    background: var(--digit-5);
+    color: var(--feedback-ink);
+    border: 1px solid var(--digit-5);
+    font-weight: 750;
+    min-height: 48px;
+    margin-bottom: 6px;
+    font-size: 1rem;
+}
+
+.trainingCard.completionCard #action {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--line);
+    min-height: 46px;
+    margin: 0;
+    font-size: 1rem;
+}
+
+.completionCard .completionLabel {
+    color: var(--muted);
+    border-top: 1px solid var(--subtle-border);
+    padding-top: 8px;
+    margin: 10px 0 6px;
+}
+
+.completionChoices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.completionChoices button:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+}
+
+.completionChoices button small {
+    line-height: 1.2;
+    margin-top: 3px;
+}
+
+.trainingCard h3,
+.coach h3 {
+    font-size: 1.06rem;
+}
+
+/* 06 / Session statistics */
+
+.stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.history {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 13px 2px 0;
+    color: var(--muted);
+}
+
+.historyDots {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+}
+
+.dot {
+    width: 19px;
+    height: 19px;
+    border-radius: 5px;
+    display: grid;
+    place-items: center;
+    font-size: 0.75rem;
+    font-weight: 750;
+    border: 1px solid var(--line);
+}
+
+.dot.yes {
+    color: var(--good);
+    background: var(--correct-bg);
+}
+
+.dot.no {
+    color: var(--warm);
+    background: var(--missed-bg);
+}
+
+.streakbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--stat-bg);
+    border: 1px solid var(--stat-border);
+    border-radius: 12px;
+    padding: 9px 12px;
+    margin-bottom: 12px;
+    color: var(--muted);
+    min-height: 42px;
+}
+
+.streakbar strong {
+    color: var(--text);
+    font-size: 1rem;
+}
+
+.streakbar[data-active='true'] strong:first-child {
+    color: var(--good);
+}
+
+.streakbar,
+.history {
+    flex-wrap: wrap;
+}
+
+.sessionStats {
+    margin: 7px 0 0;
+    border: 1px solid var(--divider);
+    border-radius: 10px;
+    padding: 0 9px;
+    line-height: 1.4;
+}
+
+.sessionStats summary {
+    min-height: 44px;
+    font-weight: 650;
+    gap: 6px;
+    color: var(--muted);
+}
+
+.sessionStats .summaryStreak {
+    margin-left: auto;
+    white-space: nowrap;
+}
+
+.sessionStats .summaryStreak strong {
+    color: var(--text);
+}
+
+.sessionStats[data-active='true'] .summaryStreak strong {
+    color: var(--good);
+}
+
+.sessionStats .stats {
+    gap: 5px;
+    margin: 0 0 5px;
+}
+
+.sessionStats .stat {
+    padding: 6px 3px;
+}
+
+.sessionStats .stat strong {
+    font-size: 1.15rem;
+}
+
+.sessionStats .streakbar {
+    padding: 0 2px;
+    min-height: 0;
+    border: 0;
+    background: transparent;
+    margin: 4px 0;
+}
+
+.sessionStats .history {
+    margin: 6px 0 8px;
+}
+
+/* 07 / Settings and digit picker */
+
+.settings {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 13px;
+    flex-wrap: wrap;
+}
+
+.toggle,
+.quiet {
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 0.84rem;
+    font-weight: 650;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+}
+
+.toggle[aria-pressed='true'] {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--selected-bg);
+}
+
+.toggle svg {
+    width: 17px;
+    height: 17px;
+    flex: none;
+}
+
+.quiet {
+    margin-left: auto;
+    color: var(--muted);
+}
+
+#gameSettings {
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    width: min(540px, calc(100% - 20px));
+    max-width: none;
+    max-height: min(85vh, 720px);
+    max-height: min(85dvh, 720px);
+    padding: 0;
+    overflow: hidden;
+    box-shadow: 0 18px 60px #0008;
+}
+
+#gameSettings[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+#gameSettings::backdrop {
+    background: #000a;
+    backdrop-filter: blur(3px);
+}
+
+body.settings-open {
+    overflow: hidden;
+}
+
+.settingsHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+    gap: 8px;
+}
+
+.settingsHeader h2 {
+    font-size: 1.25rem;
+    margin: 0;
+}
+
+.settingsScroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 14px max(16px, env(safe-area-inset-bottom));
+    min-height: 0;
+    scroll-padding: 8px;
+    padding-top: 10px;
+}
+
+.settingsScroll .settings {
+    display: grid;
+    gap: 6px;
+    margin: 0 0 9px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Use one scale for all disclosure labels, including hourly analysis. */
+#gameSettings summary,
+#gameSettings .toggle,
+#gameSettings .quiet,
+#gameSettings select,
+#gameSettings .website-navigation a {
+    font-size: var(--font-body);
+    line-height: 1.35;
+}
+
+#gameSettings summary {
+    color: var(--text);
+    font-weight: 650;
+    list-style: none;
+}
+
+#gameSettings .settingsScroll > details {
+    margin-top: 8px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+
+#gameSettings .settingsScroll > details[open] {
+    padding-bottom: 8px;
+}
+
+#gameSettings .settingsScroll details p:not(.muted) {
+    font-size: var(--font-body);
+    line-height: 1.5;
+}
+
+.settingsScroll footer {
+    margin-top: 14px;
+}
+
+.settingsScroll .settings .toggle {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+    padding: 7px 6px;
+    min-height: 48px;
+}
+
+.accessNote {
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 0;
+    grid-column: 1/-1;
+}
+
+#digitPicker {
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    width: min(350px, calc(100% - 24px));
+    max-width: none;
+    max-height: 85vh;
+    max-height: 85dvh;
+    padding: 0;
+    overflow: hidden;
+    box-shadow: 0 18px 60px #0008;
+}
+
+#digitPicker[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+#digitPicker::backdrop {
+    background: #000a;
+}
+
+#digitPickerHelp {
+    color: var(--muted);
+    line-height: 1.4;
+    margin: 0 0 12px;
+}
+
+#digitChoices {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 3px;
+}
+
+.digitChoice {
+    min-height: 46px;
+    border: 1px solid var(--line);
+    background: var(--key-bg);
+    border-radius: 10px;
+    font-weight: 750;
+    font-size: 1.15rem;
+}
+
+.digitChoice[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--ink);
+    border: 2px solid var(--accent);
+}
+
+.digitChoice[aria-pressed='true']::after {
+    content: ' ✓';
+    font-size: 0.75em;
+}
+
+.digitChoice:hover:not([aria-pressed='true']) {
+    background: var(--key-hover);
+}
+
+.settingsScroll .settings .toggle svg {
+    width: 16px;
+    height: 16px;
+}
+
+.settingsScroll .settings #soundStatus {
+    grid-column: 1/-1;
+}
+
+.settingsHelp p {
+    margin: 0 0 9px;
+}
+
+.appFooter {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+}
+
+.appFooter strong {
+    font-size: 0.88rem;
+}
+
+.appFooter a {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+#offlineStatus {
+    color: var(--accent);
+}
+
+/* 08 / Analysis and history */
+
+.coach a,
+.analysis a {
+    color: var(--accent);
+    text-decoration: underline;
+}
+
+.hourlyAnalysis {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 0 12px 8px;
+}
+
+.analysis h3 {
+    color: var(--text);
+    margin: 13px 0 5px;
+    font-size: 1rem;
+}
+
+.analysis .muted {
+    font-size: 0.74rem;
+}
+
+.analysis table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.72rem;
+    text-align: right;
+}
+
+.analysis th,
+.analysis td {
+    padding: 3px 2px;
+    border-bottom: 1px solid var(--divider);
+    overflow-wrap: anywhere;
+}
+
+.analysis th:first-child,
+.analysis td:first-child {
+    text-align: left;
+}
+
+.matrix {
+    table-layout: fixed;
+    min-width: 380px;
+}
+
+.matrix td,
+.matrix th {
+    text-align: center !important;
+    padding: 4px 0;
+    font-size: 0.75rem;
+}
+
+.matrix td.diag {
+    color: var(--good);
+}
+
+.matrix td.err {
+    color: var(--warm);
+    background: var(--error-bg);
+}
+
+.posline {
+    display: grid;
+    align-items: center;
+    gap: 6px;
+    margin: 3px 0;
+    grid-template-columns: 2.2em minmax(0, 1fr) minmax(0, 6em);
+}
+
+.posline i {
+    height: 6px;
+    background: var(--good);
+    border-radius: 4px;
+    display: block;
+}
+
+.posline span:last-child {
+    text-align: right;
+}
+
+.analysis select {
+    background: var(--key-bg);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px;
+    font: inherit;
+    min-height: 44px;
+    max-width: 100%;
+}
+
+.settingsScroll .quiet {
+    margin: 0;
+}
+
+.settingsScroll .analysis {
+    min-width: 0;
+}
+
+.tableScroll {
+    overflow-x: auto;
+    padding: 3px;
+    max-width: 100%;
+}
+
+.posline span {
+    overflow-wrap: anywhere;
+}
+
+.lessonList p {
+    margin: 8px 0;
+}
+
+.lessonList strong {
+    color: var(--text);
+}
+
+.milestoneList {
+    display: grid;
+    gap: 5px;
+    margin: 8px 0 14px;
+}
+
+.milestoneItem {
+    display: grid;
+    grid-template-columns: 2.25rem minmax(0, 1fr);
+    gap: 8px;
+    align-items: center;
+    padding: 7px 8px;
+    border: 1px solid var(--subtle-border);
+    border-radius: 9px;
+}
+
+.milestoneItem[data-earned='true'] {
+    border-color: var(--line);
+    background: var(--coach-bg);
+}
+
+.milestoneItem .milestoneLength {
+    font-weight: 750;
+    text-align: center;
+    color: var(--muted);
+}
+
+.milestoneItem[data-earned='true'] .milestoneLength {
+    color: var(--digit-2);
+}
+
+.milestoneItem small {
+    display: block;
+    color: var(--muted);
+}
+
+.milestoneItem strong {
+    display: block;
+    font-size: 0.88rem;
+}
+
+.posline.endPos {
+    grid-template-columns: minmax(0, 6.1em) minmax(0, 1fr) minmax(0, 7em);
+}
+
+.endInsight {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 10px;
+    margin: 10px 0;
+    background: var(--coach-bg);
+}
+
+.endInsight h3 {
+    margin-top: 0;
+    color: var(--accent);
+}
+
+.endInsight p {
+    margin: 5px 0;
+}
+
+.hourlyAnalysis {
+    margin-top: 14px;
+}
+
+/* Stack long select labels before WebKit expands the settings sheet. */
+.hourFilters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: 8px;
+}
+
+.historyActions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.hourFilters label,
+.hourlyAnalysis > label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.hourFilters select,
+#hourDetailSelect {
+    max-width: 100%;
+    min-width: 0;
+    width: 100%;
+}
+
+.hourlyTable {
+    max-height: 320px;
+    overflow: auto;
+}
+
+.hourlyTable th {
+    position: sticky;
+    top: 0;
+    background: var(--panel);
+    z-index: 1;
+}
+
+.hourlyTable th:first-child,
+.hourlyTable td:first-child {
+    white-space: nowrap;
+}
+
+.historyTools {
+    margin-top: 14px;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+}
+
+.historyActions button {
+    min-height: 44px;
+    width: 100%;
+}
+
+#historyStorageStatus[data-error='true'],
+#historyTransferStatus[data-error='true'] {
+    color: var(--warm);
+    font-weight: 600;
+}
+
+.hourlyTable table {
+    min-width: 440px;
+}
+
+.myd-page .historyTools {
+    margin-top: 14px;
+}
+
+/* 09 / Session summary and scores */
+
+#sessionSummary {
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    width: min(540px, calc(100% - 20px));
+    max-width: none;
+    max-height: 88vh;
+    max-height: 88dvh;
+    padding: 0;
+    overflow: hidden;
+    box-shadow: 0 18px 60px #0008;
+}
+
+#sessionSummary[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+#sessionSummary::backdrop {
+    background: #000a;
+}
+
+#sessionSummary .settingsScroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px 16px 18px;
+    min-height: 0;
+}
+
+#sessionSummary .settingsHeader {
+    flex: none;
+}
+
+.finishHero {
+    text-align: center;
+    padding: 5px 0 14px;
+}
+
+.finishHero svg {
+    width: 38px;
+    height: 38px;
+    color: var(--warm);
+}
+
+.finishHero strong {
+    display: block;
+    font-size: 2.35rem;
+    color: var(--accent);
+    line-height: 1.15;
+    margin: 8px 0 2px;
+}
+
+.finishHero p {
+    margin: 4px 0;
+    color: var(--muted);
+}
+
+.finishMetrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0 0 16px;
+}
+
+.finishMetrics .stat strong {
+    font-size: 1.4rem;
+}
+
+.scoreForm {
+    display: grid;
+    gap: 8px;
+}
+
+.scoreForm label,
+.scoreBoard label {
+    font-size: 0.86rem;
+    color: var(--muted);
+}
+
+.scoreForm input,
+.scoreBoard select {
+    width: 100%;
+    min-height: 44px;
+    border: 1px solid var(--picker-border);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font: inherit;
+    color: var(--text);
+    background: var(--key-bg);
+}
+
+.scoreForm input {
+    font-size: 1.1rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.scoreForm input:focus-visible,
+.scoreBoard select:focus-visible {
+    outline: 3px solid var(--warm);
+    outline-offset: 2px;
+}
+
+.scoreForm .primary {
+    min-height: 48px;
+}
+
+.scoreBoard {
+    margin: 20px 0 12px;
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+}
+
+.scoreBoard h3 {
+    margin: 0 0 10px;
+}
+
+.scoreBoard select {
+    margin: 6px 0 8px;
+}
+
+.scoreBoard table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: right;
+}
+
+.scoreBoard th,
+.scoreBoard td {
+    padding: 9px 3px;
+    border-bottom: 1px solid var(--line);
+}
+
+.scoreBoard th:nth-child(-n + 2),
+.scoreBoard td:nth-child(-n + 2) {
+    text-align: left;
+}
+
+.scoreBoard tr:first-child td {
+    color: var(--warm);
+}
+
+.scoreBoard .note {
+    margin: 8px 0;
+}
+
+.scoreMessage {
+    color: var(--accent);
+    min-height: 1.3em;
+    margin: 0;
+}
+
+.finishButtons {
+    display: grid;
+    gap: 8px;
+}
+
+.finishButtons .secondary {
+    margin: 0;
+}
+
+.finishButtons .primary {
+    min-height: 48px;
+}
+
+.myd-page .scoreBoard {
+    margin-top: 20px;
+}
+
+/* Shared type sizes keep text consistent across the game and its dialogs.
+   Larger layouts adjust the groups below in the desktop rules. */
+.arenaToolbar .digitSetting span,
+.arenaProgress,
+.answerCount,
+.note,
+.history,
+.streakbar,
+.sessionStats .stat span,
+.milestoneItem small,
+.completionCard .completionLabel,
+.completionChoices button small,
+.appFooter,
+.accessNote {
+    font-size: var(--font-small);
+}
+
+.detail,
+.trainingCard,
+.coach,
+.sessionStats summary,
+.secondary,
+.finishHero p,
+.scoreForm label,
+.scoreBoard label,
+.scoreMessage,
+#digitPickerHelp {
+    font-size: var(--font-body);
+}
+
+.settingsScroll .settings .toggle,
+.settingsScroll .quiet,
+.settingsScroll .about,
+.settingsScroll .analysis,
+.settingsHelp,
+.scoreBoard select {
+    font-size: var(--font-body);
+}
+
+.settingsScroll .analysis .muted,
+.finishMetrics .stat span,
+.scoreBoard table,
+.analysis table:not(.matrix),
+.posline,
+.matrix td,
+.matrix th {
+    font-size: var(--font-small);
+}
+
+/* 10 / Fireworks */
+
+/* JavaScript supplies the launch coordinates, duration and delay for each particle. */
+.confetti {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 8;
+    overflow: hidden;
+}
+
+.fireworkRocket,
+.fireworkSpark {
+    position: absolute;
+    pointer-events: none;
+    opacity: 0;
+    will-change: transform, opacity;
+}
+
+.fireworkRocket {
+    left: var(--x);
+    top: var(--y);
+    width: 3px;
+    height: 30px;
+    border-radius: 50%;
+    background: linear-gradient(to bottom, var(--rocket-tip), var(--c) 23%, transparent);
+    transform-origin: 50% 0;
+    box-shadow: 0 -2px 7px var(--c);
+    animation: rocketRise var(--rise) var(--delay) both cubic-bezier(0.18, 0.66, 0.38, 1);
+}
+
+.fireworkSpark {
+    left: var(--x);
+    top: var(--y);
+    width: var(--size);
+    height: 2px;
+    border-radius: 999px;
+    background: linear-gradient(to right, transparent, var(--c) 65%, var(--spark-tip));
+    box-shadow: 0 0 5px var(--c);
+    transform-origin: left center;
+    animation: sparkBurst var(--life) var(--delay) both cubic-bezier(0.12, 0.55, 0.4, 1);
+}
+
+@keyframes rocketRise {
+    0% {
+        opacity: 0;
+        transform: translate(var(--launchX), var(--launchY)) rotate(var(--tilt));
+    }
+
+    12% {
+        opacity: 0.9;
+    }
+
+    92% {
+        opacity: 0.9;
+    }
+
+    100% {
+        opacity: 0;
+        transform: translate(0, 0) rotate(var(--tilt));
+    }
+}
+
+@keyframes sparkBurst {
+    0% {
+        opacity: 0;
+        transform: translate(0, 0) rotate(var(--angle)) scaleX(0.2);
+    }
+
+    10% {
+        opacity: 0.95;
+    }
+
+    58% {
+        opacity: 0.7;
+        transform: translate(var(--midX), var(--midY)) rotate(var(--angle)) scaleX(1);
+    }
+
+    100% {
+        opacity: 0;
+        transform: translate(var(--endX), var(--endY)) rotate(var(--fallAngle)) scaleX(0.35);
+    }
+}
+
+/* 11 / Compact screens and landscape phones */
+
+@media (max-width: 599px) {
+    h1 {
+        font-size: 1.65rem;
+        line-height: 1.12;
+        margin-bottom: 9px;
+    }
+
+    .stats {
+        gap: 5px;
+        margin-bottom: 4px;
+    }
+
+    .stat {
+        padding: 5px 3px;
+        border-radius: 8px;
+    }
+
+    .stat strong {
+        font-size: 1.18rem;
+        line-height: 1.08;
+    }
+
+    .stat span {
+        font-size: 0.67rem;
+    }
+
+    .streakbar {
+        padding: 4px 8px;
+        border-radius: 8px;
+        margin-bottom: 5px;
+        min-height: 27px;
+    }
+
+    .streakbar strong {
+        font-size: 0.88rem;
+    }
+
+    .primary {
+        padding: 7px 10px;
+    }
+
+    .secondary {
+        min-height: 44px;
+    }
+
+    .review {
+        gap: 4px;
+        margin-bottom: 7px;
+    }
+
+    .partial {
+        margin-bottom: 7px;
+    }
+
+    .historyDots {
+        gap: 3px;
+    }
+
+    .dot {
+        width: 16px;
+        height: 16px;
+        font-size: 0.65rem;
+    }
+
+    .note {
+        margin-top: 8px;
+    }
+
+    .analysis {
+        margin-top: 9px;
+    }
+
+    .arena {
+        border-radius: 12px;
+    }
+
+    .keypad {
+        margin: 0 0 5px;
+    }
+
+    .key {
+        font-size: 1.85rem;
+        border-radius: 9px;
+        min-height: clamp(52px, 10.7dvh, 85px);
+    }
+
+    .key.utility {
+        font-size: 0.9rem;
+    }
+
+    .primary,
+    .secondary {
+        min-height: 44px;
+    }
+
+    .history {
+        margin: 5px 4px 0;
+    }
+
+    .timer {
+        margin-bottom: 5px;
+    }
+
+    #gameSettings {
+        width: 100%;
+        margin: auto 0 0;
+        border-radius: 18px 18px 0 0;
+        border-bottom: 0;
+        max-height: 90vh;
+        max-height: 90dvh;
+    }
+
+    .arena[data-phase='recall'] .phase,
+    .arena[data-phase='recall'] .detail {
+        display: none;
+    }
+
+    .arena[data-phase='recall'] .stageTitle {
+        margin: 0 0 3px;
+    }
+
+    .shell {
+        padding: 6px max(6px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom))
+            max(6px, env(safe-area-inset-left));
+    }
+
+    .gameHeader {
+        margin: 0 3px 6px;
+    }
+
+    .arena[data-phase='recall'] .display {
+        min-height: 53px;
+    }
+
+    .arenaToolbar {
+        margin-bottom: 0;
+    }
+
+    .settingsHeader {
+        padding: 8px 12px;
+    }
+}
+
+@media (max-width: 599px) and (max-height: 550px) {
+    h1 {
+        font-size: 1.45rem;
+        margin-bottom: 6px;
+    }
+
+    .stat {
+        padding: 3px;
+    }
+
+    .streakbar {
+        margin-bottom: 5px;
+    }
+
+    .key {
+        min-height: 49px;
+    }
+
+    .display {
+        min-height: 54px;
+    }
+
+    .arena[data-phase='recall'] .display {
+        min-height: 45px;
+    }
+
+    .arenaToolbar .digitSetting {
+        min-height: 44px;
+    }
+}
+
+@media (max-width: 350px) {
+    .headerActions .gear {
+        min-width: 44px;
+        padding: 3px;
+    }
+
+    .gameHeader {
+        gap: 4px;
+    }
+
+    .gameHeader h1 {
+        font-size: 1.03rem;
+    }
+}
+
+@media (max-width: 280px) {
+    .arena[data-incorrect='true'] .reviewRow {
+        gap: 2px;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .arena[data-incorrect='true'] .reviewLabel {
+        padding: 0;
+        white-space: normal;
+    }
+}
+
+/* 12 / Larger screens and shallow desktop windows */
+
+@media (min-width: 600px) {
+    .shell {
+        width: min(100%, 960px);
+        padding: clamp(12px, calc((100dvh - 700px) * 0.32), 240px)
+            max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom))
+            max(24px, env(safe-area-inset-left));
+    }
+
+    .gameHeader {
+        margin: 0 2px 12px;
+        gap: 12px;
+        flex-wrap: nowrap;
+    }
+
+    .gameHeader h1 {
+        font-size: clamp(1.7rem, 3.2vw, 2.35rem);
+        text-wrap: initial;
+    }
+
+    .headerActions {
+        gap: 8px;
+    }
+
+    .headerActions .gear {
+        min-width: 72px;
+        min-height: 56px;
+        padding: 5px 9px;
+        gap: 3px;
+    }
+
+    .headerActions .gear svg {
+        width: 26px;
+        height: 26px;
+    }
+
+    .arena {
+        padding: clamp(14px, 2.3vw, 26px);
+        border-radius: 20px;
+    }
+
+    .arenaToolbar {
+        margin: 0 0 6px;
+    }
+
+    .arenaToolbar .digitSetting {
+        min-height: 52px;
+        padding: 8px 14px;
+        gap: 8px;
+    }
+
+    .arenaToolbar .digitSetting strong {
+        font-size: 1.25rem;
+    }
+
+    .arenaToolbar .digitSetting span,
+    .arenaProgress {
+        font-size: 1rem;
+    }
+
+    .display {
+        container-type: inline-size;
+        min-height: clamp(94px, 15dvh, 190px);
+        padding: 10px 0;
+    }
+
+    .digits {
+        width: 100%;
+        font-size: clamp(
+            1.55rem,
+            min(11vw, 11dvh, calc(100cqi / var(--display-count, 3) / 0.78)),
+            6.75rem
+        );
+        gap: 0.075em;
+        flex-wrap: wrap;
+        line-height: 1.1;
+    }
+
+    .digits.placeholder {
+        font-size: clamp(2rem, 6dvh, 3.5rem);
+    }
+
+    .stageTitle,
+    .arena[data-incorrect='true'] .stageTitle {
+        font-size: clamp(1.25rem, 2.4vw, 1.65rem);
+    }
+
+    .detail {
+        margin: 6px 0 12px;
+    }
+
+    .arena .primary,
+    .arena #checkAnswer,
+    .arena .secondary {
+        min-height: 56px;
+        font-size: 1.12rem;
+    }
+
+    .arena[data-phase='ready'] #action,
+    .arena[data-phase='lesson'] #action,
+    .arena[data-phase='study'] #action {
+        margin-bottom: 9px;
+    }
+
+    .timer {
+        margin-bottom: 12px;
+        height: 8px;
+    }
+
+    .answerCount {
+        margin-bottom: 12px;
+    }
+
+    .keypad {
+        max-width: 570px;
+        width: 100%;
+        margin: 0 auto 12px;
+        gap: 10px;
+    }
+
+    .key {
+        min-height: clamp(56px, 8dvh, 92px);
+        font-size: 2.15rem;
+        border-radius: 12px;
+    }
+
+    .key.utility {
+        font-size: 1rem;
+    }
+
+    .key.utility svg {
+        width: 28px;
+        height: 28px;
+    }
+
+    .arena[data-phase='recall'] :is(#skip, #checkAnswer) {
+        max-width: 570px;
+        margin-inline: auto;
+    }
+
+    .trainingCard,
+    .coach {
+        padding: 14px 16px;
+        line-height: 1.5;
+        margin-top: 12px;
+        font-size: 1.04rem;
+    }
+
+    .trainingCard .example {
+        font-size: 1.3rem;
+    }
+
+    .arena[data-incorrect='true'] .review {
+        padding: 14px;
+        gap: 10px;
+        margin: 12px 0;
+    }
+
+    .arena[data-incorrect='true'] .reviewRow {
+        gap: 10px;
+        grid-template-columns: 7rem minmax(0, 1fr);
+    }
+
+    .arena[data-incorrect='true'] .reviewDigits {
+        font-size: clamp(1.3rem, 3.7vw, 2.5rem);
+        gap: 5px;
+    }
+
+    .arena[data-incorrect='true'] .trainingCard {
+        padding: 12px 14px;
+    }
+
+    .arena[data-incorrect='true'] .trainingCard button {
+        margin: 5px 0;
+        padding: 9px 12px;
+    }
+
+    .partial strong {
+        font-size: 1.25rem;
+    }
+
+    .arena[data-celebrate='true'] .stageTitle {
+        font-size: 1.55rem;
+        gap: 5px;
+    }
+
+    .arena[data-celebrate='true'] .stageTitle svg {
+        width: 44px;
+        height: 44px;
+    }
+
+    .arena[data-complete='true'] .stageTitle {
+        font-size: 1.8rem;
+    }
+
+    .trainingCard.completionCard {
+        padding: 0;
+        margin-top: 8px;
+    }
+
+    .completionCard .completionTitle {
+        font-size: 1.15rem;
+        margin-bottom: 12px;
+    }
+
+    .trainingCard.completionCard button,
+    .trainingCard.completionCard #action {
+        min-height: 56px;
+        font-size: 1.08rem;
+    }
+
+    .trainingCard.completionCard button.completionPrimary {
+        min-height: 58px;
+        font-size: 1.15rem;
+    }
+
+    .completionChoices {
+        gap: 10px;
+    }
+
+    .sessionStats {
+        margin-top: 12px;
+        padding: 0 14px;
+    }
+
+    .sessionStats summary {
+        min-height: 52px;
+    }
+
+    .sessionStats .stat strong {
+        font-size: 1.4rem;
+    }
+
+    .sessionStats .stat span,
+    .sessionStats .history,
+    .sessionStats .streakbar {
+        font-size: 0.9rem;
+    }
+
+    #gameSettings,
+    #sessionSummary {
+        width: min(720px, calc(100% - 40px));
+    }
+
+    #digitPicker {
+        width: min(460px, calc(100% - 40px));
+    }
+
+    .settingsHeader {
+        padding: 14px 20px;
+    }
+
+    .settingsScroll,
+    #sessionSummary .settingsScroll {
+        padding: 16px 20px 20px;
+    }
+
+    .settingsScroll .settings .toggle {
+        min-height: 54px;
+    }
+
+    .settingsScroll .about,
+    .settingsScroll .analysis,
+    .settingsHelp {
+        font-size: 1rem;
+    }
+
+    .settingsScroll .analysis .muted,
+    .accessNote {
+        font-size: 0.92rem;
+    }
+
+    .digitChoice {
+        min-height: 56px;
+        font-size: 1.3rem;
+    }
+
+    .key.utility#back {
+        font-size: 2.6rem;
+    }
+
+    .key.utility#clear {
+        font-size: 1.15rem;
+    }
+
+    .headerActions .actionLabel,
+    .phase {
+        font-size: 0.9rem;
+    }
+
+    .arenaToolbar .digitSetting span,
+    .arenaProgress,
+    .answerCount,
+    .sessionStats .stat span,
+    .history,
+    .streakbar {
+        font-size: 1rem;
+    }
+
+    .trainingCard h3,
+    .coach h3 {
+        font-size: 1.14rem;
+    }
+
+    .arena[data-phase='recall'] .stageTitle {
+        font-size: 1.25rem;
+    }
+
+    .arena[data-incorrect='true'] .reviewLabel,
+    .analysis table:not(.matrix),
+    .scoreBoard table,
+    .posline,
+    .analysis h3 {
+        font-size: 1rem;
+    }
+
+    .settingsScroll .analysis .muted,
+    .accessNote,
+    .matrix td,
+    .matrix th {
+        font-size: 0.95rem;
+    }
+
+    .matrix {
+        min-width: 440px;
+    }
+
+    .myd-page .shell {
+        padding-top: max(
+            env(safe-area-inset-top),
+            clamp(12px, calc((100dvh - 700px) * 0.32), 240px)
+        );
+    }
+}
+
+@media (min-width: 600px) and (max-height: 650px) {
+    .shell {
+        padding-top: 10px;
+        padding-bottom: 12px;
+    }
+
+    .gameHeader {
+        margin-bottom: 8px;
+    }
+
+    .arena {
+        padding: 12px 16px;
+    }
+
+    .display {
+        min-height: 78px;
+        padding: 5px 0;
+    }
+
+    .digits {
+        font-size: clamp(1.5rem, min(9dvh, calc(100cqi / var(--display-count, 3) / 0.78)), 5rem);
+    }
+
+    .arena[data-phase='recall'] .detail {
+        display: none;
+    }
+
+    .arena[data-phase='recall'] .phase {
+        display: none;
+    }
+
+    .arena[data-phase='recall'] .stageTitle {
+        margin: 0 0 4px;
+        font-size: 1.15rem;
+    }
+
+    .arena[data-phase='recall'] .display {
+        min-height: 62px;
+    }
+
+    .answerCount {
+        margin-bottom: 6px;
+    }
+
+    .keypad {
+        gap: 6px;
+        margin-bottom: 6px;
+    }
+
+    .key {
+        min-height: 48px;
+        font-size: 1.75rem;
+    }
+
+    .arena :is(#skip, #checkAnswer) {
+        min-height: 44px;
+    }
+
+    .key.utility#back {
+        font-size: 2.15rem;
+    }
+}
+
+/* 13 / Installed display, reduced motion and forced colors */
+
+@media (display-mode: standalone) {
+    #installHelp {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * {
+        scroll-behavior: auto !important;
+    }
+
+    .timer {
+        display: none !important;
+    }
+
+    .timer > div {
+        transform: none !important;
+    }
+
+    .arena[data-celebrate='true'] {
+        box-shadow: none;
+    }
+
+    #gameSettings::backdrop {
+        backdrop-filter: none;
+    }
+
+    .primary:active,
+    .key:active {
+        transform: none !important;
+    }
+
+    .confetti {
+        display: none !important;
+    }
+}
+
+@media (forced-colors: active) {
+    .digit,
+    .reviewDigit {
+        color: CanvasText !important;
+    }
+
+    .reviewDigit.wrong {
+        border-bottom: 3px solid CanvasText;
+    }
+
+    .key,
+    .toggle,
+    .quiet,
+    .secondary,
+    .gear {
+        border: 1px solid ButtonText;
+    }
+
+    .primary {
+        border: 2px solid ButtonText;
+    }
+
+    .timer > div,
+    .partialTrack div,
+    .posline i {
+        background: Highlight;
+    }
+
+    .timer,
+    .partialTrack {
+        border: 1px solid CanvasText;
+    }
+
+    .toggle[aria-pressed='true'] {
+        outline: 2px solid Highlight;
+        outline-offset: -3px;
+    }
+
+    .arena[data-celebrate='true'] {
+        border: 2px solid Highlight;
+    }
+
+    .arena #action,
+    .arena #skip,
+    .arena .key,
+    .trainingCard button {
+        background: ButtonFace !important;
+        color: ButtonText !important;
+        border-color: ButtonText !important;
+    }
+
+    .trainingCard button small {
+        color: ButtonText !important;
+    }
+
+    .digitSetting {
+        border-color: ButtonText;
+    }
+
+    .digitChoice[aria-pressed='true'] {
+        border: 3px solid Highlight;
+        color: Highlight;
+    }
+
+    .arena[data-celebrate='true'] .stageTitle,
+    .arena[data-celebrate='true'] .stageTitle svg,
+    .completionCard .completionTitle {
+        color: CanvasText;
+    }
+
+    :root[data-color='true'] .brandWord > span {
+        color: CanvasText;
+    }
+}
