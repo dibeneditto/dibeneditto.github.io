@@ -1,38 +1,141 @@
 {
   "name": "SOPTE - Simple Offline Plain Text Editor",
   "short_name": "SOPTE",
-  "version": "v20261218.01.41",
+  "version": "v20261219.02.02",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#f0f0f0",
-
   "launch_handler": {
     "client_mode": "navigate-new"
   },
-
-
   "file_handlers": [
     {
       "action": "./?file-handler=1",
       "accept": {
-        "text/plain": [".txt", ".log"],
-        "text/markdown": [".md"],
-        "text/html": [".html", ".htm"],
-        "text/css": [".css"],
-        "text/javascript": [".js"],
-        "application/json": [".json"],
-        "text/csv": [".csv"],
-        "text/tab-separated-values": [".tsv"],
-        "application/xml": [".xml"],
-        "image/svg+xml": [".svg"]
+        "text/plain": [
+          ".txt",
+          ".log",
+          ".mdx",
+          ".rst",
+          ".adoc",
+          ".scss",
+          ".sass",
+          ".less",
+          ".pcss",
+          ".jsx",
+          ".ts",
+          ".mts",
+          ".cts",
+          ".tsx",
+          ".vue",
+          ".svelte",
+          ".astro",
+          ".jsonc",
+          ".json5",
+          ".jsonl",
+          ".ndjson",
+          ".graphql",
+          ".gql",
+          ".ini",
+          ".conf",
+          ".config",
+          ".properties",
+          ".env",
+          ".editorconfig",
+          ".gitignore",
+          ".gitattributes",
+          ".htaccess",
+          ".npmrc",
+          ".prettierrc",
+          ".eslintrc",
+          ".ejs",
+          ".hbs",
+          ".handlebars",
+          ".mustache",
+          ".pug",
+          ".liquid",
+          ".twig",
+          ".njk",
+          ".jinja",
+          ".jinja2",
+          ".erb",
+          ".php",
+          ".phtml",
+          ".py",
+          ".rb",
+          ".go",
+          ".rs",
+          ".java",
+          ".cs",
+          ".aspx",
+          ".cshtml",
+          ".razor",
+          ".jsp"
+        ],
+        "text/markdown": [
+          ".md",
+          ".markdown"
+        ],
+        "text/html": [
+          ".html",
+          ".htm"
+        ],
+        "application/xhtml+xml": [
+          ".xhtml"
+        ],
+        "text/css": [
+          ".css"
+        ],
+        "image/svg+xml": [
+          ".svg"
+        ],
+        "text/javascript": [
+          ".js",
+          ".mjs",
+          ".cjs"
+        ],
+        "application/json": [
+          ".json",
+          ".map"
+        ],
+        "text/csv": [
+          ".csv"
+        ],
+        "text/tab-separated-values": [
+          ".tsv"
+        ],
+        "application/xml": [
+          ".xml",
+          ".xsl",
+          ".xslt",
+          ".xsd"
+        ],
+        "application/rss+xml": [
+          ".rss"
+        ],
+        "application/atom+xml": [
+          ".atom"
+        ],
+        "application/sql": [
+          ".sql"
+        ],
+        "application/manifest+json": [
+          ".webmanifest"
+        ],
+        "application/yaml": [
+          ".yaml",
+          ".yml"
+        ],
+        "application/toml": [
+          ".toml"
+        ]
       },
       "launch_type": "multiple-clients"
     }
   ],
-
   "icons": [
     {
       "src": "assets/icon-192.png",

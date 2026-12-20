@@ -8,10 +8,10 @@
 
 <meta name="author" content="Lukas W. DiBeneditto">
 <meta name="created" content="2025-09-12">
-<meta name="modified" content="2026-12-18">
+<meta name="modified" content="2026-12-19">
 <meta name="publisher" content="dibeneditto.com">
 <meta name="description" content="A privacy-focused, browser-based plain text editor that works offline to open, edit, and save local text files.">
-<meta name="version" content="v20261218.01.41">
+<meta name="version" content="v20261219.02.02">
 <meta name="theme-color" content="#ffffff">
 
 <link rel="canonical" href="https://dibeneditto.com/tools/sopte/">
@@ -22,9 +22,11 @@
 <!-- The uploaded site.css v21 and site.js v3 remain authoritative and unchanged.
      The editor-specific layout is an intentional exception to article chrome. -->
 <link rel="stylesheet" href="/assets/site.css">
-<link rel="stylesheet" href="assets/sopte.css?v=v20261218.01.41">
+<link rel="stylesheet" href="assets/sopte.css?v=v20261219.02.02">
 <script src="/assets/site.js" defer></script>
-<script src="assets/sopte.js?v=v20261218.01.41" defer></script>
+<script src="assets/file-types.js?v=v20261219.02.02" defer></script>
+<script src="assets/edits.js?v=v20261219.02.02" defer></script>
+<script src="assets/sopte.js?v=v20261219.02.02" defer></script>
 </head>
 <body class="sopte-page">
 
@@ -38,10 +40,16 @@
     <h1>SOPTE</h1>
     <div class="app-actions" role="group" aria-label="Editor menus">
       <button id="fileMenuBtn" class="app-action" type="button" aria-haspopup="dialog" aria-controls="fileDialog" aria-expanded="false">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-          <path d="M4 5h16 M4 11.5h16 M4 18h16"/>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 2h9l5 5v14H5z M14 2v5h5"/>
         </svg>
         <span>File</span>
+      </button>
+      <button id="editBtn" class="app-action" type="button" aria-haspopup="dialog" aria-controls="editDialog" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m3 20.5 1-4.5L17 3a1.5 1.5 0 0 1 2.1 0l1.4 1.4a1.5 1.5 0 0 1 0 2.1l-13 13z M14.5 5.5l3.5 3.5"/>
+        </svg>
+        <span>Edit</span>
       </button>
       <button id="settingsBtn" class="app-action" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" aria-expanded="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5h2l.6 2.5 1.6.9 2.5-.7 2 3.4-1.8 1.8v1.9l1.8 1.8-2 3.4-2.5-.7-1.6.9-.6 2.8h-4l-.6-2.8-1.6-.9-2.5.7-2-3.4 1.8-1.8v-1.9L3.3 8.6l2-3.4 2.5.7L9.4 5l.6-2.5z"/><circle cx="12" cy="11.5" r="3.4"/></svg>
@@ -57,7 +65,7 @@
     <span id="dirtyIndicator" hidden aria-label="Unsaved changes" title="Unsaved changes">*</span>
   </div>
 
-  <!-- All document commands share a single menu. Save remains available
+  <!-- File commands share a single menu. Save remains available
        through the keyboard shortcut even when this dialog is closed. -->
   <dialog id="fileDialog" class="app-dialog" aria-labelledby="fileDialogTitle">
     <div class="dialog-heading">
@@ -72,6 +80,67 @@
     </div>
   </dialog>
   <input id="fileInput" type="file" hidden>
+
+  <!-- The scope is captured before focus leaves the textarea. Native
+       disclosures keep infrequent commands out of the way on small screens. -->
+  <dialog id="editDialog" class="app-dialog" aria-labelledby="editTitle" aria-describedby="editScope">
+    <div class="dialog-heading">
+      <div>
+        <h2 id="editTitle">Edit</h2>
+        <div id="editScope"></div>
+      </div>
+      <form method="dialog"><button class="close-btn" type="submit" aria-label="Close edit menu">×</button></form>
+    </div>
+    <div id="editMessage" role="status" aria-live="polite"></div>
+    <fieldset id="editCommands" aria-label="Text commands">
+      <button type="button" data-edit="select">Select all</button>
+      <details name="edit">
+        <summary>Find and replace</summary>
+        <button type="button" data-edit="find">Find first match…</button>
+        <button type="button" data-edit="replace">Replace all matches…</button>
+      </details>
+      <details name="edit">
+        <summary>Change case</summary>
+        <button type="button" data-edit="lower">lowercase</button>
+        <button type="button" data-edit="upper">UPPERCASE</button>
+        <button type="button" data-edit="title">Title Case</button>
+        <button type="button" data-edit="sentence">Sentence case</button>
+        <button type="button" data-edit="invert">Invert case</button>
+      </details>
+      <details name="edit">
+        <summary>Whitespace</summary>
+        <button type="button" data-edit="trimStart">Remove leading spaces and tabs</button>
+        <button type="button" data-edit="trimEnd">Remove trailing spaces and tabs</button>
+        <button type="button" data-edit="spaces">Collapse repeated spaces</button>
+        <button type="button" data-edit="blank">Remove blank lines</button>
+        <button type="button" data-edit="breaks">Collapse repeated line breaks</button>
+        <button type="button" data-edit="join">Replace line breaks with spaces</button>
+        <button type="button" data-edit="expandTabs">Tabs to four spaces</button>
+        <button type="button" data-edit="tabs">Four spaces to a tab</button>
+      </details>
+      <details name="edit">
+        <summary>Lines</summary>
+        <button type="button" data-edit="ascending">Sort ascending</button>
+        <button type="button" data-edit="descending">Sort descending</button>
+        <button type="button" data-edit="unique">Remove duplicate lines</button>
+        <button type="button" data-edit="reverse">Reverse order</button>
+        <button type="button" data-edit="shuffle">Shuffle</button>
+        <button type="button" data-edit="number">Number lines</button>
+        <button type="button" data-edit="prefix">Add prefix…</button>
+        <button type="button" data-edit="suffix">Add suffix…</button>
+      </details>
+      <details name="edit">
+        <summary>More tools</summary>
+        <button type="button" data-edit="initials">Extract initials</button>
+        <button type="button" data-edit="ascii">Remove non-ASCII characters…</button>
+        <button type="button" data-edit="chunk">Split into chunks…</button>
+      </details>
+    </fieldset>
+    <div id="editProgress" hidden>
+      <span role="status">Processing…</span>
+      <button id="cancelEdit" type="button">Cancel</button>
+    </div>
+  </dialog>
 
   <dialog id="settingsDialog" class="app-dialog" aria-labelledby="settingsTitle">
     <div class="dialog-heading">
@@ -117,6 +186,25 @@
         </select>
       </div>
     </div>
+    <details id="fileTypes">
+      <summary>File types <span id="typeCount"></span></summary>
+      <div class="type-panel">
+        <p>Choose text extensions for file pickers and the installed app.</p>
+        <fieldset id="typeChoices" aria-label="Supported file types">
+          <div class="type-buttons">
+            <button type="button" id="addTypes">Add extensions…</button>
+            <button type="button" id="clearTypes">Clear selection</button>
+          </div>
+          <div id="typeGroups"></div>
+          <div class="type-buttons">
+            <button type="button" id="resetTypes">Reset defaults</button>
+            <button type="button" id="applyTypes" disabled>Apply changes</button>
+          </div>
+        </fieldset>
+        <p id="typeFeedback" role="status" aria-live="polite"></p>
+        <p>Close and reopen SOPTE so Chrome can check for updates. Changes to <strong>Open with</strong> may take time. Chrome may ask for permission again. Windows controls default apps.</p>
+      </div>
+    </details>
     <details id="aboutSopte">
       <summary>About SOPTE</summary>
       <p>Simple Offline Plain Text Editor</p>

@@ -1,5 +1,5 @@
 /**
- * SOPTE — Simple Offline Plain Text Editor, version v20261218.01.41
+ * SOPTE — Simple Offline Plain Text Editor, version v20261219.02.02
  *
  * Architecture: vanilla browser JavaScript, no dependencies. This file owns
  * only the editor; site navigation and typography belong to the shared site.
@@ -9,7 +9,7 @@
  *  2. File names, local file permissions, file loading and PWA launches
  *  3. Line endings, character counts, and per-tab document recovery
  *  4. File commands, shortcuts, persistent UI preferences and line endings
- *  5. Wrap-aware gutter, clipboard, editor events, and drag/drop
+ *  5. Wrap-aware gutter, clipboard, Edit menu, and drag/drop
  *  6. Startup, settings dialog, launch queue and service worker registration
  *
  * File handles are deliberately never serialized. Saving a recovered document
@@ -39,6 +39,8 @@
   const saveAsBtn = byId('saveAsBtn');
   const fileInput = byId('fileInput');
 
+  const editButton = byId('editBtn');
+  const editDialog = byId('editDialog');
   const settingsButton = byId('settingsBtn');
   const settingsDialog = byId('settingsDialog');
   const eolSelect = byId('eolSelect');
@@ -227,56 +229,192 @@
     );
   }
 
-  // File type filters shared by Open and Save As.
-  //
-  // This is intentionally broad because this is a plain text editor.
-  // You can add/remove extensions as needed.
-  const textFileTypes = [
-    {
+  // =========================
+  // File types and installed app preferences
+  // =========================
+  // Reading the profile setting is asynchronous. Construct picker options
+  // synchronously on each user gesture to preserve the browser's short-lived
+  // permission to open a picker. Normal Save still reuses the current handle.
+  const typePanel = byId('fileTypes');
+  const typeGroups = byId('typeGroups');
+  const typeChoices = byId('typeChoices');
+  const typeCount = byId('typeCount');
+  const typeFeedback = byId('typeFeedback');
+  const applyTypesButton = byId('applyTypes');
+  let activeTypes = SopteFileTypes.defaults;
+  let pendingTypes = null;
+  let readingTypes = 0;
+  let savingTypes = false;
+
+  function pickerOptions() {
+    // All files must stay available for extensionless files and unusual
+    // text formats, even when no Windows associations have been selected.
+    const types = activeTypes.length ? [{
       description: 'Text files',
-      accept: {
-        'text/plain': [
-          '.txt',
-          '.md',
-          '.js',
-          '.html',
-          '.css',
-          '.json',
-          '.csv',
-          '.tsv',
-          '.xml',
-          '.svg',
-          '.log'
-        ]
-      }
+      accept: { 'text/plain': [...activeTypes] }
+    }] : [];
+    return { types, excludeAcceptAllOption: false };
+  }
+
+  function setActiveTypes(list) {
+    activeTypes = list ?? SopteFileTypes.defaults;
+    typeCount.textContent = activeTypes.length + ' selected';
+    // Keep fallback pickers unrestricted by default. Some mobile pickers
+    // cannot override a filter. A custom list supplies an explicit hint.
+    fileInput.accept = list ? list.join(',') : '';
+  }
+
+  function hasTypeChanges() {
+    return pendingTypes && (pendingTypes.size !== activeTypes.length ||
+      activeTypes.some(extension => !pendingTypes.has(extension)));
+  }
+
+  function refreshTypeCounts() {
+    for (const group of typeGroups.children) {
+      const checked = group.querySelectorAll('input:checked').length;
+      const total = group.querySelectorAll('input').length;
+      group.querySelector('span').textContent = checked + ' / ' + total;
     }
-  ];
+    typeCount.textContent = pendingTypes.size + ' selected';
+    applyTypesButton.disabled = !hasTypeChanges();
+    typeFeedback.textContent = hasTypeChanges()
+      ? 'Apply changes to save this list.' : '';
+  }
 
-  // Options used only when opening an existing file.
-  //
-  // multiple belongs here because showOpenFilePicker() can technically
-  // allow selecting more than one file. This editor only opens one file.
-  const openFilePickerOptions = {
-    types: textFileTypes,
+  // Only create the list while the disclosure is open. A checkbox edits a
+  // draft until Apply, so choosing a group of extensions is a single update.
+  function showTypeGroups(openCustom = false) {
+    const groups = [...SopteFileTypes.groups];
+    const custom = [...pendingTypes].filter(ext => !SopteFileTypes.defaults.includes(ext));
+    if (custom.length) groups.unshift({ name: 'Custom', extensions: custom });
+    typeGroups.replaceChildren();
+    for (const { name, extensions } of groups) {
+      const section = document.createElement('details');
+      section.open = openCustom && name === 'Custom';
+      const title = document.createElement('summary');
+      const list = document.createElement('div');
+      list.className = 'type-list';
+      title.append(name, document.createElement('span'));
+      for (const extension of extensions) {
+        const label = document.createElement('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = extension;
+        box.checked = pendingTypes.has(extension);
+        label.append(box, extension);
+        list.append(label);
+      }
+      section.append(title, list);
+      typeGroups.append(section);
+    }
+    refreshTypeCounts();
+  }
 
-    // Allow the user to choose other file types too.
-    // This matters for extensionless files or uncommon text formats.
-    excludeAcceptAllOption: false,
+  function startTypeSelection() {
+    pendingTypes = new Set(activeTypes);
+    showTypeGroups();
+  }
 
-    // This editor only opens one file at a time.
-    multiple: false
-  };
+  async function loadTypes() {
+    if (savingTypes) return;
+    const read = ++readingTypes;
+    try {
+      const saved = await SopteFileTypes.read();
+      if (read !== readingTypes) return;
+      const editing = hasTypeChanges();
+      setActiveTypes(saved);
+      if (typePanel.open) {
+        if (!editing) startTypeSelection();
+        else refreshTypeCounts();
+      }
+    } catch {
+      // The editor and ordinary file operations do not depend on persistent
+      // storage. Do not claim the installed app was updated if it is blocked.
+      typeFeedback.textContent = 'Could not load saved types. Check site storage.';
+    }
+  }
 
-  // Options used only when choosing where to save a new file.
-  //
-  // Do not include multiple here. showSaveFilePicker() saves one file.
-  const saveFilePickerOptions = {
-    types: textFileTypes,
+  // Changes in other windows are read from the same source as the worker.
+  // The notification contains no names, extensions or document information.
+  let typeChannel;
+  try {
+    typeChannel = new BroadcastChannel('sopte-file-types');
+    typeChannel.onmessage = loadTypes;
+  } catch {
+    // Windows can still pick up changes when reopened if messaging is blocked.
+  }
 
-    // Allow the user to choose other file types too.
-    // This matters for extensionless files or uncommon text formats.
-    excludeAcceptAllOption: false
-  };
+  async function saveTypes(reset) {
+    if (savingTypes || !pendingTypes) return;
+    ++readingTypes;
+    savingTypes = true;
+    typeChoices.disabled = true;
+    try {
+      // Delete the override when the user restores the built-in set. This
+      // lets later releases add defaults without changing a customized set.
+      const sameAsDefault = pendingTypes.size === SopteFileTypes.defaults.length &&
+        SopteFileTypes.defaults.every(ext => pendingTypes.has(ext));
+      const list = reset || sameAsDefault ? null : SopteFileTypes.normalize([...pendingTypes]);
+      await SopteFileTypes.write(list);
+      setActiveTypes(list);
+      typeChannel?.postMessage('changed');
+      if (typePanel.open) startTypeSelection();
+      typeFeedback.textContent = list === null ? 'Defaults restored.' : 'File types saved.';
+      // Replacing the link lets the browser fetch the current manifest
+      // without reloading the editor or disturbing unsaved work. Chrome
+      // decides when to apply the change to its operating-system handlers.
+      if (navigator.serviceWorker?.controller) {
+        const link = document.querySelector('link[rel="manifest"]');
+        link.replaceWith(link.cloneNode());
+      } else {
+        typeFeedback.textContent += ' Reopen SOPTE online to update the installed app.';
+      }
+    } catch (error) {
+      typeFeedback.textContent = error instanceof Error && error.message.startsWith('Choose up to')
+        ? error.message : 'Could not save file types. Check site storage and try again.';
+    } finally {
+      savingTypes = false;
+      typeChoices.disabled = false;
+    }
+  }
+
+  typePanel.addEventListener('toggle', () => {
+    if (typePanel.open) {
+      startTypeSelection();
+    } else {
+      pendingTypes = null;
+      typeGroups.replaceChildren();
+      typeCount.textContent = activeTypes.length + ' selected';
+    }
+  });
+  settingsDialog.addEventListener('close', () => { typePanel.open = false; });
+  typeGroups.addEventListener('change', event => {
+    const box = event.target;
+    if (box.checked) pendingTypes.add(box.value);
+    else pendingTypes.delete(box.value);
+    refreshTypeCounts();
+  });
+  byId('clearTypes').addEventListener('click', () => {
+    pendingTypes.clear();
+    showTypeGroups();
+  });
+  byId('addTypes').addEventListener('click', () => {
+    // Use a prompt to avoid adding input-field edits to document Undo.
+    const answer = window.prompt('Add text extensions separated by spaces or commas, such as .tex, .lua');
+    if (!answer?.trim()) return;
+    try {
+      const values = answer.split(/[\s,;]+/).filter(Boolean);
+      pendingTypes = new Set(SopteFileTypes.normalize([...pendingTypes, ...values]));
+      showTypeGroups(true);
+    } catch (error) {
+      typeFeedback.textContent = error.message;
+      typeFeedback.scrollIntoView({ block: 'nearest' });
+    }
+  });
+  applyTypesButton.addEventListener('click', () => saveTypes(false));
+  byId('resetTypes').addEventListener('click', () => saveTypes(true));
+  setActiveTypes(null);
+  loadTypes();
 
   // Ask the browser whether we already have permission to read/write this file.
   // If not, request permission from the user.
@@ -337,6 +475,8 @@
   // New, Open and Restore switch all document state together. If a read
   // fails, the previous text, handle and recovery draft remain intact.
   function replaceDocument({ text, name, eol, handle = null, recovery = null }) {
+    invalidateScope();
+    lastFind = '';
     documentId++;
     currentFileHandle = handle;
     documentName = cleanSuggestedFileName(name);
@@ -495,6 +635,16 @@
     dirtyIndicator.hidden = !isDirty();
   }
 
+  function countCharacters(text) {
+    let count = 0;
+    for (const character of text) count++;
+    return count;
+  }
+
+  function formatCount(count) {
+    return count.toLocaleString() + (count === 1 ? ' character' : ' characters');
+  }
+
   // Caret movement alone never changes the count. Refresh on text changes only.
   function updateStatus() {
     updateDocumentIdentity();
@@ -504,9 +654,7 @@
     // Count Unicode code points rather than UTF-16 code units, so a single
     // supplementary-plane symbol (for example an emoji) counts once.
     // Iteration avoids allocating an array proportional to the file size.
-    let characterCount = 0;
-    for (const character of editor.value) characterCount++;
-    statusText.textContent = `${characterCount.toLocaleString()} ${characterCount === 1 ? 'character' : 'characters'}`;
+    statusText.textContent = formatCount(countCharacters(editor.value));
   }
 
   // =========================
@@ -718,7 +866,7 @@
     // That handle can later be reused by Save File.
     if (supportsFileSystemAccess()) {
       try {
-        const [handle] = await window.showOpenFilePicker(openFilePickerOptions);
+        const [handle] = await window.showOpenFilePicker({ ...pickerOptions(), multiple: false });
 
         if (await openDocument({ handle })) showAppStatus('File opened');
       } catch (err) {
@@ -782,7 +930,7 @@
       } else {
         if (needsPicker) {
           target = await window.showSaveFilePicker({
-            ...saveFilePickerOptions,
+            ...pickerOptions(),
             suggestedName: name
           });
         }
@@ -845,7 +993,7 @@
   ]);
 
   document.addEventListener('keydown', event => {
-    if (event.isComposing || settingsDialog.open || fileDialog.open) return;
+    if (event.isComposing || settingsDialog.open || fileDialog.open || editDialog.open) return;
     if (!event.ctrlKey && !event.metaKey) return;
 
     const key = (event.shiftKey ? 'shift+' : '') + event.key.toLowerCase();
@@ -978,8 +1126,9 @@
   // Line numbers and wrapping
   // =========================
 
-  // Exact wrapping uses one measurement element per logical line. Retain
-  // the existing limits to bound layout work on large pastes.
+  // Use the old fast-mode thresholds to decide when to check whether a
+  // large document wraps. Never assume that long files have short rows.
+  // Bound the number of live measurement nodes even for a huge paste.
   const WRAP_AWARE_LINE_LIMIT = 3000;
   const WRAP_AWARE_CHAR_LIMIT = 250000;
   let lineNumberMode = 'hidden';
@@ -998,8 +1147,14 @@
 
   function chooseLineNumberMode(text, count) {
     if (!preferences.lineWrap) return 'nowrap';
-    return count > WRAP_AWARE_LINE_LIMIT || text.length > WRAP_AWARE_CHAR_LIMIT
-      ? 'fast' : 'wrapped';
+    if (count <= WRAP_AWARE_LINE_LIMIT && text.length <= WRAP_AWARE_CHAR_LIMIT) return 'wrapped';
+
+    // With no extra visual rows, labels depend only on logical line count.
+    // A client-height minimum covers a short file on a tall display.
+    const style = getComputedStyle(editor);
+    const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+    const unwrappedHeight = Math.max(editor.clientHeight || 0, count * parseFloat(style.lineHeight) + padding);
+    return editor.scrollHeight > unwrappedHeight + 1 ? 'wrapped' : 'fast';
   }
 
   function syncMirrorBox() {
@@ -1032,17 +1187,21 @@
 
   function wrappedLabels(text) {
     const lineHeight = syncMirrorBox();
-    updateMirrorLines(text.split('\n'));
-
-    // Read geometry in a separate pass after all writes. Continuation rows
-    // are blank. Include the final blank row so scrolling remains aligned
-    // when the last line wraps across multiple screen rows.
+    const lines = text.split('\n');
     const labels = [];
-    for (let i = 0; i < mirror.children.length; i++) {
-      const height = mirror.children[i].getBoundingClientRect().height;
-      const rows = Math.max(1, Math.round(height / lineHeight));
-      labels.push(String(i + 1));
-      for (let row = 1; row < rows; row++) labels.push('');
+    for (let first = 0; first < lines.length; first += WRAP_AWARE_LINE_LIMIT) {
+      const batch = lines.length <= WRAP_AWARE_LINE_LIMIT
+        ? lines : lines.slice(first, first + WRAP_AWARE_LINE_LIMIT);
+      updateMirrorLines(batch);
+
+      // Batch writes before reading layout. Continuations need a blank
+      // label each so wrapping one row never shifts subsequent numbers.
+      for (let i = 0; i < batch.length; i++) {
+        const height = mirror.children[i].getBoundingClientRect().height;
+        const rows = Math.max(1, Math.round(height / lineHeight));
+        labels.push(String(first + i + 1));
+        for (let row = 1; row < rows; row++) labels.push('');
+      }
     }
     if (labels.at(-1) === '') labels[labels.length - 1] = '\u200b';
     return labels.join('\n');
@@ -1061,21 +1220,18 @@
 
     const text = editor.value;
     const count = countLogicalLines(text);
-    const mode = chooseLineNumberMode(text, count);
     // Reserve the new digit width *before* measuring wrapped rows. At the
     // transition from 9 to 10 lines the textarea becomes one column narrower.
     const width = String(count).length + 'ch';
     if (lineNumbers.style.width !== width) lineNumbers.style.width = width;
 
+    const mode = chooseLineNumberMode(text, count);
     if (mode === 'wrapped') {
       const labels = wrappedLabels(text);
       if (lineNumbers.textContent !== labels) lineNumbers.textContent = labels;
     } else {
       if (lineNumberMode === 'wrapped') mirror.replaceChildren();
-      if (mode === 'fast' && lineNumberMode !== 'fast') {
-        showAppStatus('Line numbers using fast mode for large document.');
-      }
-      // For unwrapped and large files the labels depend only on line count.
+      // When every row fits, the labels depend only on line count.
       // Use one preformatted text node instead of a DOM node per number.
       if (renderedLineCount !== count || lineNumberMode === 'wrapped') {
         lineNumbers.textContent = Array.from({ length: count }, (_, i) => i + 1).join('\n');
@@ -1114,30 +1270,16 @@
 
     const text = normalizeEOL(editor.value.slice(start, end), eolSelect.value);
     event.clipboardData.setData('text/plain', text);
-    event.preventDefault();
     return true;
   }
 
-  editor.addEventListener('copy', writeSelection);
-  editor.addEventListener('cut', (event) => {
-    if (!writeSelection(event)) return;
-    const selStart = editor.selectionStart;
-    const selEnd = editor.selectionEnd;
-
-    // Remove selected text from editor
-    // Prefer setRangeText (keeps undo/redo stack correct)
-    if (typeof editor.setRangeText === 'function') {
-      editor.setRangeText('', selStart, selEnd, 'start');
-    } else {
-      // Fallback if setRangeText unsupported
-      const before = editor.value.slice(0, selStart);
-      const after  = editor.value.slice(selEnd);
-      editor.value = before + after;
-      try { editor.setSelectionRange(selStart, selStart); } catch {}
-    }
-
-    // setRangeText does not dispatch the input event used by normal typing.
-    handleTextChange();
+  editor.addEventListener('copy', event => {
+    if (writeSelection(event)) event.preventDefault();
+  });
+  editor.addEventListener('cut', event => {
+    // Only take over Cut if a native deletion succeeded. Otherwise let
+    // the browser handle the original command and its own clipboard data.
+    if (writeSelection(event) && replaceNativeSelection('')) event.preventDefault();
   });
 
   // Paste → after the native paste completes, collapse selection to caret end
@@ -1165,6 +1307,261 @@
   }
 
   editor.addEventListener('input', handleTextChange);
+
+  // =========================
+  // Edit menu and native history
+  // =========================
+  // Keep exactly one route to programmatic text edits. In particular, never
+  // assign editor.value or call setRangeText here. Both can invalidate the
+  // browser's undo chain. execCommand is legacy, but these editing commands make
+  // an actual textarea edit in the engines covered by the browser tests.
+  // If unavailable, decline the edit rather than destroy existing history.
+  function replaceNativeSelection(replacement) {
+    const before = editor.value;
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    if (document.activeElement !== editor || start === end) return false;
+
+    // Blink and WebKit can spend many seconds inserting thousands of
+    // individual newlines through insertText. A single escaped text node
+    // uses their native bulk insertion path. Never pass raw file contents
+    // as markup. Skip the optimization for NUL (HTML cannot preserve it)
+    // and leave common final line breaks in place because WebKit drops
+    // one trailing newline when importing a text fragment.
+    if (replacement.length > 500 && countLogicalLines(replacement) > 200 &&
+        !replacement.includes('\0')) {
+      let length = replacement.length;
+      let limit = end;
+      while (length && replacement[length - 1] === '\n' && limit > start && before[limit - 1] === '\n') {
+        length--;
+        limit--;
+      }
+      if (length && limit > start && replacement[length - 1] !== '\n') {
+        const container = document.createElement('div');
+        container.textContent = replacement.slice(0, length);
+        editor.setSelectionRange(start, limit);
+        try {
+          document.execCommand('insertHTML', false, container.innerHTML);
+        } catch {
+          // Firefox and some policy configurations disallow HTML insertion
+          // in a textarea. Only retry if the editor is completely unchanged.
+        }
+      }
+    }
+    if (editor.value === before) {
+      editor.setSelectionRange(start, end);
+      try {
+        document.execCommand(replacement ? 'insertText' : 'delete', false, replacement);
+      } catch {
+        // Read back the value below. A command's return value is not a
+        // reliable indicator of whether the browser actually changed text.
+      }
+    }
+    const after = editor.value;
+    if (after === before) return false;
+    if (after !== before.slice(0, start) + replacement + before.slice(end)) {
+      showAppStatus('Unexpected edit result. Check the document and use Undo.');
+    }
+    // The native input event updates the gutter, dirty flag and draft just
+    // like ordinary typing. Undo and Redo use the very same input listener.
+    return true;
+  }
+
+  const editCommands = byId('editCommands');
+  const editProgress = byId('editProgress');
+  const editMessage = byId('editMessage');
+
+  // A browser prompt keeps editing of command parameters out of the
+  // document's native history. In-page Find fields added invisible Ctrl+Z
+  // steps to the page-wide undo chains in WebKit and Chromium.
+  const WORKER_TEXT_THRESHOLD = 50000;
+  const SHOW_PROGRESS_AFTER_MS = 200;
+  let lastFind = '';
+  let pointerScope = null;
+  let editScope = null;
+  let editJob = null;
+
+  function captureScope() {
+    const { selectionStart: start, selectionEnd: end, selectionDirection: direction } = editor;
+    return { start, end, direction, text: editor.value, id: documentId,
+      top: editor.scrollTop, left: editor.scrollLeft };
+  }
+
+  // On touch devices a toolbar tap can move focus before click. Keyboard
+  // activation still uses the textarea's own saved range. Never recalculate
+  // scope from a Find field or a collapsed range while the menu is open.
+  editButton.addEventListener('pointerdown', () => { pointerScope = captureScope(); });
+  editButton.addEventListener('pointercancel', () => { pointerScope = null; });
+  editButton.addEventListener('click', event => {
+    editScope = event.detail && pointerScope ? pointerScope : captureScope();
+    pointerScope = null;
+    const { start, end, text } = editScope;
+    const scopeLabel = byId('editScope');
+    if (start !== end) {
+      const count = countCharacters(text.slice(start, end));
+      scopeLabel.textContent = 'Selected text · ' + formatCount(count);
+    } else {
+      scopeLabel.textContent = text ? 'Entire document' : 'Empty document';
+    }
+    editMessage.textContent = '';
+    editCommands.disabled = !text;
+    for (const group of editCommands.querySelectorAll('details')) group.open = false;
+    editDialog.showModal();
+    editDialog.scrollTop = 0;
+    editButton.setAttribute('aria-expanded', 'true');
+  });
+
+  function stopJob() {
+    if (!editJob) return;
+    clearTimeout(editJob.timer);
+    editJob.worker.terminate();
+    editJob = null;
+    editCommands.hidden = false;
+    editCommands.disabled = false;
+    editProgress.hidden = true;
+  }
+
+  function invalidateScope() {
+    stopJob();
+    editScope = null;
+    pointerScope = null;
+    if (editDialog.open) editDialog.close();
+  }
+
+  editDialog.addEventListener('close', () => {
+    if (editDialog.open) return;
+    invalidateScope();
+    editButton.setAttribute('aria-expanded', 'false');
+  });
+  byId('cancelEdit').addEventListener('click', () => {
+    stopJob();
+    editDialog.close();
+  });
+
+  function reportEditProblem(message) {
+    stopJob();
+    editMessage.textContent = message;
+    editDialog.scrollTop = 0;
+  }
+
+  function currentScope(scope) {
+    return editDialog.open && scope === editScope &&
+      documentId === scope.id && editor.value === scope.text;
+  }
+
+  function focusRange(start, end, direction = 'forward') {
+    editDialog.close();
+    editor.focus({ preventScroll: true });
+    editor.setSelectionRange(start, end, direction);
+  }
+
+  function finishEdit(scope, result) {
+    stopJob();
+    if (!currentScope(scope)) {
+      if (editDialog.open) reportEditProblem('Document changed. Close Edit and try again.');
+      return;
+    }
+    const selected = scope.start !== scope.end;
+    const start = selected ? scope.start : 0;
+    const end = selected ? scope.end : scope.text.length;
+    if (result === scope.text.slice(start, end)) {
+      reportEditProblem('No changes needed.');
+      return;
+    }
+
+    focusRange(start, end, scope.direction);
+    const changed = replaceNativeSelection(result);
+    if (!changed) {
+      editor.setSelectionRange(scope.start, scope.end, scope.direction);
+      showAppStatus('This browser could not apply the edit. Text unchanged.');
+    } else if (selected) {
+      // Keep exactly the transformed selection, even if the number of code
+      // units changed (for example the uppercase form of a German sharp s).
+      editor.setSelectionRange(start, start + result.length, scope.direction);
+    } else {
+      const caret = Math.min(scope.start, editor.value.length);
+      editor.setSelectionRange(caret, caret);
+    }
+    editor.scrollTop = scope.top;
+    editor.scrollLeft = scope.left;
+  }
+
+  function runLargeEdit(scope, request) {
+    const version = getMetaContent('version');
+    const worker = new Worker('assets/edits.js?v=' + version);
+    // Hold the dialog open while work is outstanding. Cancel terminates
+    // the worker before any mutation. Queued late messages are ignored.
+    const job = { worker };
+    editJob = job;
+    editCommands.disabled = true;
+    job.timer = setTimeout(() => {
+      if (editJob !== job) return;
+      editCommands.hidden = true;
+      editProgress.hidden = false;
+      byId('cancelEdit').focus();
+    }, SHOW_PROGRESS_AFTER_MS);
+    worker.onmessage = ({ data }) => {
+      if (editJob !== job) return;
+      if (data.error) reportEditProblem(data.error);
+      else finishEdit(scope, data.text);
+    };
+    worker.onerror = () => {
+      if (editJob === job) reportEditProblem('Could not process this edit. Text unchanged.');
+    };
+    worker.postMessage(request);
+  }
+
+  editCommands.addEventListener('click', event => {
+    const command = event.target.closest('button[data-edit]')?.dataset.edit;
+    const scope = editScope;
+    if (!command || !scope || editJob) return;
+    if (!currentScope(scope)) {
+      reportEditProblem('Document changed. Close Edit and try again.');
+      return;
+    }
+    const selected = scope.start !== scope.end;
+    const text = selected ? scope.text.slice(scope.start, scope.end) : scope.text;
+    const request = { command, text };
+    editMessage.textContent = '';
+    if (command === 'select') {
+      focusRange(0, scope.text.length);
+      return;
+    }
+    if (command === 'find' || command === 'replace') {
+      const find = window.prompt('Find exact text (case-sensitive)', lastFind);
+      if (find === null) return;
+      lastFind = find;
+      if (!find) return reportEditProblem('Enter text to find.');
+      const index = text.indexOf(find);
+      if (index < 0) return reportEditProblem('No matches in this range.');
+      if (command === 'find') {
+        const start = index + (selected ? scope.start : 0);
+        focusRange(start, start + find.length);
+        return;
+      }
+      request.find = find;
+      request.replacement = window.prompt('Replace all matches with (leave empty to delete)', '');
+      if (request.replacement === null) return;
+    }
+    if (command === 'ascii' && !confirm('Remove all non-ASCII characters, including accented letters and emoji, from ' +
+        (selected ? 'the selection?' : 'the entire document?'))) return;
+    if (command === 'prefix' || command === 'suffix') {
+      request.affix = window.prompt('Text to add as a ' + command + ' to each line', '');
+      if (request.affix === null) return;
+    }
+    if (command === 'chunk') {
+      const size = window.prompt('Characters per chunk', '80');
+      if (size === null) return;
+      request.size = Number(size);
+    }
+
+    try {
+      if (text.length >= WORKER_TEXT_THRESHOLD) runLargeEdit(scope, request);
+      else finishEdit(scope, window.sopteTransform(request));
+    } catch (error) {
+      reportEditProblem(error.message);
+    }
+  });
 
   // =========================
   // Drag-and-drop file open
