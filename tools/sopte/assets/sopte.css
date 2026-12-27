@@ -1,5 +1,5 @@
 /**
- * SOPTE application layout, v20261219.02.02.
+ * SOPTE application layout, v20261226.05.01.
  *
  * The website owns base typography, link appearance, and accessibility rules.
  * This file owns only the text editor workspace. Unlike a portfolio article,
@@ -195,7 +195,7 @@
 }
 
 /* Hidden mirror for wrapped-line measurement */
-#editorMirror {
+#editorMirror, .position-probe {
   top: 0;
   left: -99999px;
   position: absolute;
@@ -538,3 +538,197 @@ body.is-dragging-file #editorWrapper { outline: .15rem dashed #999; outline-offs
 }
 
 #typeFeedback:not(:empty) { color: inherit; font-weight: 500; }
+
+/* Search occupies only the space it needs. Allow its controls to scroll
+   independently on a short visual viewport with the keyboard open. */
+#main-content:has(#searchPanel:not([hidden]), #goPanel:not([hidden])) .filename-bar {
+  display: none;
+}
+
+#searchPanel, #goPanel {
+  margin: 0;
+  padding: .375rem .625rem;
+  border-bottom: 1px solid var(--app-border);
+  background: #f7f8f9;
+  flex: none;
+  max-height: 52%;
+  overflow: auto;
+}
+
+#searchPanel[hidden], #goPanel[hidden], #searchOptions[hidden] { display: none; }
+
+.search-row, #searchOptions {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  max-width: 48rem;
+  margin: auto;
+}
+
+.search-row + .search-row { margin-top: .25rem; }
+
+.search-row textarea, .search-row input, .search-row button {
+  box-sizing: border-box;
+  border: 1px solid #cbd0d4;
+  border-radius: .45rem;
+  background: white;
+  color: #202124;
+  min-height: 44px;
+  font: inherit;
+  padding: .5rem;
+}
+
+.search-row textarea, .search-row input {
+  min-width: 0;
+  flex: 1;
+  resize: none;
+  height: 44px;
+  line-height: 1.5rem;
+  white-space: pre;
+}
+
+.search-row button {
+  min-width: 44px;
+  font-size: .875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.search-row button:hover:enabled { background: #e7eaed; }
+
+.search-row button:disabled { color: #737b82; background: transparent; cursor: default; }
+
+#previousMatch, #nextMatch, #closeSearch, #closeGo { font-size: 1.25rem; line-height: 1; }
+
+.search-info, #lineMessage, #lineScope {
+  color: var(--app-muted);
+  font-size: .8125rem;
+  justify-content: space-between;
+}
+
+#lineScope { margin: .625rem 1rem; }
+
+#searchOptionsBtn {
+  border: 0;
+  min-height: 36px;
+  background: transparent;
+  font-size: inherit;
+}
+
+#searchOptionsBtn::after { content: ' +'; }
+
+#searchOptionsBtn[aria-expanded="true"]::after { content: ' −'; }
+
+#searchOptions {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--app-border);
+  font-size: .875rem;
+  gap: 0 .75rem;
+}
+
+#searchOptions label {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+#searchOptions input { margin: 0; width: 1rem; height: 1rem; accent-color: #202124; }
+
+#searchOptions small { color: var(--app-muted); }
+
+@media (max-width: 359px) {
+  .search-row { gap: .1875rem; }
+
+  .search-row button { padding-inline: .3125rem; }
+}
+
+
+#editCommands kbd { float: right; font: inherit; font-size: .875rem; color: var(--app-muted); }
+
+@media (pointer: coarse) {
+  #editCommands kbd { display: none; }
+}
+
+.search-row :focus-visible { outline-offset: -2px; outline-width: 2px; }
+
+.search-row button:is(#previousMatch, #nextMatch) { font-size: 1.375rem; }
+
+/* Browsers hide the textarea selection while typing in Find. Paint a
+   noninteractive marker in that interval, clipped to the text viewport. */
+#matchLayer {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#matchLayer span {
+  position: absolute;
+  background: rgb(236 177 22 / 38%);
+  border-bottom: 2px solid #9e6700;
+  box-sizing: border-box;
+}
+
+#editor:focus ~ #matchLayer { display: none; }
+
+/* Large-file controls appear only while needed. Page navigation stays
+   outside the textarea so changing pages cannot modify the source file. */
+#largeLabel, #pageLabel {
+  flex: none;
+  color: var(--app-muted);
+  font-size: .8125rem;
+  white-space: nowrap;
+}
+
+#largeSettings, #recoveryWarning {
+  margin: 0;
+  padding: .625rem .75rem;
+  background: #f3f4f5;
+  font-size: .875rem;
+}
+
+#recoveryWarning { border-bottom: 1px solid var(--app-muted); font-weight: 600; }
+
+#previewBar:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .2rem .75rem;
+  border-bottom: 1px solid var(--app-border);
+  background: #f7f8f9;
+}
+
+#pagePosition { flex: 1; min-width: 0; height: 40px; accent-color: #202124; }
+
+#previewBar button, .large-dialog-body button {
+  min-width: 44px;
+  min-height: 44px;
+  background: #fff;
+  border: 1px solid #ccd1d5;
+  border-radius: .5rem;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#previewBar button { font-size: 1.4rem; }
+
+#previewBar button:disabled, .app-action:disabled, .file-commands button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.large-dialog-body { display: grid; gap: .75rem; padding: 1rem; }
+
+.large-dialog-body h2, .large-dialog-body p { margin: 0; overflow-wrap: anywhere; }
+
+.large-dialog-body h2 { font-size: 1.125rem; }
+
+.large-dialog-body progress { width: 100%; accent-color: #202124; }
+
+.large-dialog-body button[value="view"] { background: #202124; color: white; font-weight: 600; }
+
+#largeSize { color: var(--app-muted); font-size: .875rem; }
+
+#lineNumbers > span { display: block; }

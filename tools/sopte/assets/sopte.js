@@ -1,5 +1,5 @@
 /**
- * SOPTE — Simple Offline Plain Text Editor, version v20261219.02.02
+ * SOPTE — Simple Offline Plain Text Editor, version v20261226.05.01
  *
  * Architecture: vanilla browser JavaScript, no dependencies. This file owns
  * only the editor; site navigation and typography belong to the shared site.
@@ -83,10 +83,12 @@
     return documentName !== baseline.name || eolSelect.value !== baseline.eol;
   }
 
-  function isDirty() {
+  function isDirty(length = editor.textLength) {
     // A restored draft has a null baseline. Even a completely emptied
     // document must remain unsaved until the user saves or discards it.
-    return editor.value !== baseline.text || metadataChanged();
+    if (baseline.text === null || metadataChanged()) return true;
+    if (length !== undefined && length !== baseline.text.length) return true;
+    return editor.value !== baseline.text;
   }
 
   function focusAtStart() {
@@ -179,6 +181,7 @@
   // That prevents a dangerous mismatch where the input says one filename
   // but Save File silently overwrites a different file handle.
   function commitFileNameInput() {
+    if (reader.viewing) return false;
     const nextName = cleanSuggestedFileName(fileNameInput.value);
 
     if (fileNameInput.value !== nextName) {
@@ -437,28 +440,24 @@
     return false;
   }
 
-  // Write text to an existing file handle.
-  //
-  // This is the real "Save" behavior.
-  // It writes to the same local file that was opened or previously chosen.
-  async function writeToFileHandle(fileHandle, contents) {
-    // Create a writable stream to the local file.
-    const writable = await fileHandle.createWritable();
+  const files = window.SopteFiles;
+  let largeMode = false;
+  let openSequence = 0;
+  const reader = files.createReader({
+    displayPage(text) {
+      editor.value = text;
+      editor.scrollTop = 0;
+      editor.scrollLeft = 0;
+      editor.setSelectionRange(0, 0);
+      recordSavedState(editor.value, documentName, eolSelect.value);
+    },
+    notify: showAppStatus
+  });
 
-    // Write the full file contents.
-    await writable.write(contents);
-
-    // Closing commits the write to disk.
-    await writable.close();
-  }
-
-  // Old fallback save behavior.
-  //
-  // This does NOT overwrite the original file.
-  // It creates a browser download.
-  // Keep it only for browsers that do not support direct local file saving.
-  function downloadFileFallback(filename, contents) {
-    const blob = new Blob([contents], { type: 'text/plain;charset=utf-8' });
+  // A browser download is a new copy. Construct it in bounded pieces,
+  // without materializing another document-sized line-ending conversion.
+  function downloadFileFallback(filename, parts) {
+    const blob = files.downloadBlob(parts);
     const url  = URL.createObjectURL(blob);
 
     const a = document.createElement('a');
@@ -474,12 +473,23 @@
 
   // New, Open and Restore switch all document state together. If a read
   // fails, the previous text, handle and recovery draft remain intact.
-  function replaceDocument({ text, name, eol, handle = null, recovery = null }) {
+  function replaceDocument({ text, name, eol, handle = null, recovery = null,
+                             previewFile = null, large = false }) {
     invalidateScope();
-    lastFind = '';
+    search?.reset();
     documentId++;
-    currentFileHandle = handle;
+    openSequence++;
+    reader.setPreview(previewFile);
+    currentFileHandle = previewFile ? null : handle;
     documentName = cleanSuggestedFileName(name);
+    editor.readOnly = reader.viewing;
+    fileNameInput.readOnly = reader.viewing;
+    for (const button of [editButton, saveBtn, saveAsBtn, eolSelect]) button.disabled = reader.viewing;
+    largeMode = !reader.viewing && (large || text.length >= files.LARGE);
+    largeLineCount = null;
+    wrapCache = null;
+    // Lay out the text in its final wrap mode on the first paint.
+    editor.style.whiteSpace = !reader.viewing && !largeMode && preferences.lineWrap ? 'pre-wrap' : 'pre';
     editor.value = text;
     eolSelect.value = eol;
 
@@ -493,10 +503,11 @@
       };
     } else {
       recordSavedState(editor.value, documentName, eol);
-      clearCurrentDraft();
+      drafts.clear();
     }
 
     fileNameInput.value = documentName;
+    applyPreferences(preferences, { refresh: false });
     updateStatus();
     focusAtStart();
     updateLineNumbers();
@@ -505,14 +516,17 @@
   // A native picker, a drop or an installed app launch may supply a handle.
   // A plain browser file input can only supply a readable File.
   async function openDocument({ handle = null, file = null }) {
+    if (reader.busy) return false;
+    const requestId = ++openSequence;
     const originalId = documentId;
     const originalText = editor.value;
     const originalName = documentName;
     const originalEol = eolSelect.value;
     const source = file ?? await handle.getFile();
-    const text = await source.text();
-
-    if (documentId !== originalId) return false;
+    if (requestId !== openSequence) return false;
+    const loaded = await reader.read(source);
+    if (!loaded || requestId !== openSequence || documentId !== originalId) return false;
+    const { text } = loaded;
     const edited = editor.value !== originalText || documentName !== originalName ||
       eolSelect.value !== originalEol;
     if (edited && !confirm('The document changed while opening. Discard those changes?')) {
@@ -522,7 +536,7 @@
     // Detect line endings before assigning to the textarea, which normalizes
     // newlines to LF. Mixed and single-line files retain the current choice.
     replaceDocument({
-      text,
+      ...loaded,
       name: source.name,
       eol: detectLineEnding(text) ?? eolSelect.value,
       handle
@@ -596,6 +610,8 @@
   // Scan without copying the entire file. Consume a CRLF pair together,
   // otherwise every Windows file would look like a mixed-ending document.
   function detectLineEnding(text) {
+    if (!text.includes('\r')) return text.includes('\n') ? 'lf' : null;
+    if (!text.includes('\n')) return 'cr';
     let detected = null;
     for (let index = 0; index < text.length; index++) {
       const character = text[index];
@@ -616,7 +632,7 @@
   function normalizeEOL(text, style) {
 
     // Step 1: unify everything into LF ("\n")
-    let t = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const t = text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
 
     // Step 2: convert LF into the requested style
     if (style === 'lf')   return t;                     // keep LF as-is
@@ -630,14 +646,19 @@
   // =========================
 
   // Renaming and format changes only need the inexpensive dirty check.
-  function updateDocumentIdentity() {
-    fileNameInput.title = documentName;
-    dirtyIndicator.hidden = !isDirty();
+  function updateDocumentIdentity(length) {
+    if (fileNameInput.title !== documentName) fileNameInput.title = documentName;
+    const clean = !isDirty(length);
+    if (dirtyIndicator.hidden !== clean) dirtyIndicator.hidden = clean;
   }
 
   function countCharacters(text) {
-    let count = 0;
-    for (const character of text) count++;
+    // Each valid UTF-16 pair represents one code point. Ordinary BMP text
+    // needs no per-character work. Count isolated halves individually,
+    // matching JavaScript string iteration even across selection boundaries.
+    let count = text.length;
+    const pairs = /[\ud800-\udbff][\udc00-\udfff]/g;
+    while (pairs.test(text)) count--;
     return count;
   }
 
@@ -646,38 +667,21 @@
   }
 
   // Caret movement alone never changes the count. Refresh on text changes only.
-  function updateStatus() {
-    updateDocumentIdentity();
+  function updateStatus(length) {
+    updateDocumentIdentity(length);
     // Statistics are optional; avoid calculating them on every keystroke
     // when the user has chosen to hide them.
     if (editorStatus.hidden) return;
     // Count Unicode code points rather than UTF-16 code units, so a single
     // supplementary-plane symbol (for example an emoji) counts once.
-    // Iteration avoids allocating an array proportional to the file size.
-    statusText.textContent = formatCount(countCharacters(editor.value));
+    const label = formatCount(countCharacters(editor.value));
+    if (statusText.textContent !== label) statusText.textContent = label;
   }
 
   // =========================
-  // Per-tab draft recovery
+  // Document recovery
   // =========================
 
-  // Each load owns a separate draft. Keep the original key format and the
-  // six-entry index so an upgrade can find drafts written by older releases.
-  const TAB_ID = crypto.randomUUID?.() ?? Date.now() + ':' + Math.random().toString(16).slice(2);
-  const SNAP_BASE = 'offline-editor:snapshot:' + location.pathname;
-  const INDEX_KEY = SNAP_BASE + ':index';
-  const INDEX_LIMIT = 6;
-  const AUTOSAVE_DELAY = 400;
-  let autosaveTimer;
-  let storageWarningShown = false;
-  let pendingRestore = null;
-
-  function draftKey(id) {
-    return SNAP_BASE + ':' + id;
-  }
-
-  // A failed read must not look like a successful read of an empty index
-  // during a write. Propagate storage errors and tolerate malformed JSON.
   function parseRecord(raw) {
     try {
       const value = JSON.parse(raw);
@@ -687,162 +691,34 @@
     }
   }
 
-  function readIndex() {
-    return parseRecord(localStorage.getItem(INDEX_KEY)) ?? {};
-  }
-
-  function newestFirst(index) {
-    return Object.entries(index)
-      .filter(([id]) => id && id !== 'index')
-      .sort(([, left], [, right]) => (right?.ts || 0) - (left?.ts || 0));
-  }
-
-  function writeIndex(index) {
-    const recent = newestFirst(index).slice(0, INDEX_LIMIT);
-    if (recent.length) {
-      localStorage.setItem(INDEX_KEY, JSON.stringify(Object.fromEntries(recent)));
-    } else {
-      localStorage.removeItem(INDEX_KEY);
-    }
-  }
-
-  function warnAboutRecovery() {
-    if (storageWarningShown) return;
-    storageWarningShown = true;
-    showAppStatus('Recovery storage unavailable. Save your file before closing.', 8000);
-  }
-
-  // The restore prompt can stay open while another tab edits its draft.
-  // Check the stored copy again before consuming or discarding it.
-  function removeDraft(id, expectedRaw) {
-    const key = draftKey(id);
-    const raw = localStorage.getItem(key);
-    if (expectedRaw !== undefined && expectedRaw !== raw) return;
-    if (raw === null) return;
-    localStorage.removeItem(key);
-    const index = readIndex();
-    if (Object.hasOwn(index, id)) {
-      delete index[id];
-      writeIndex(index);
-    }
-  }
-
-  function finishRestore() {
-    if (!pendingRestore) return;
-    removeDraft(pendingRestore.id, pendingRestore.raw);
-    pendingRestore = null;
-  }
-
-  function clearCurrentDraft() {
-    clearTimeout(autosaveTimer);
-    try {
-      removeDraft(TAB_ID);
-      // Explicitly saving or discarding a recovered document also retires
-      // its old copy if a previous attempt to transfer it ran out of space.
-      finishRestore();
-    } catch {
-      // An unavailable store must never prevent New, Open or Save.
-    }
-  }
-
-  function captureDraft() {
-    return {
+  // A slow startup lookup never replaces a document that was opened,
+  // renamed or edited while the database was being read.
+  const drafts = window.createSopteRecovery({
+    notify: showAppStatus,
+    warning: byId('recoveryWarning'),
+    isDirty,
+    canRestore: () => documentId === 0 && openSequence === 0 && !isDirty() &&
+      !reader.busy && !fileDialog.open && !settingsDialog.open && !editDialog.open,
+    capture: () => ({
       text: editor.value,
       eol: eolSelect.value,
       name: documentName,
-      ts: Date.now(),
-      tab: TAB_ID,
-      dirty: true,
+      large: largeMode,
       metadataDirty: metadataChanged() || baseline.metadataDirty === true,
       savedTextLength: baseline.text?.length ?? baseline.savedTextLength ?? null
-    };
-  }
-
-  function flushRecovery() {
-    clearTimeout(autosaveTimer);
-    if (!isDirty()) {
-      clearCurrentDraft();
-      return true;
-    }
-
-    try {
-      const draft = captureDraft();
-      const index = readIndex();
-      // Publish the payload before its index entry. A restore is complete
-      // only after both writes succeed. If either fails, the original copy
-      // remains available and the next edit can retry the transfer.
-      localStorage.setItem(draftKey(TAB_ID), JSON.stringify(draft));
-      index[TAB_ID] = { ts: draft.ts, name: draft.name };
-      writeIndex(index);
-      finishRestore();
-      storageWarningShown = false;
-      return true;
-    } catch {
-      warnAboutRecovery();
-      return false;
-    }
-  }
-
-  function scheduleAutosave() {
-    clearTimeout(autosaveTimer);
-    if (document.visibilityState === 'hidden') {
-      flushRecovery();
-    } else {
-      autosaveTimer = setTimeout(flushRecovery, AUTOSAVE_DELAY);
-    }
-  }
-
-  function canRestore(draft) {
-    if (draft?.dirty !== true || typeof draft.text !== 'string') return false;
-    // An empty document may represent a deliberate deletion, a rename or
-    // an output format change. Ignore only meaningless blank snapshots.
-    return draft.text.length > 0 || draft.metadataDirty === true ||
-      (typeof draft.savedTextLength === 'number' && draft.savedTextLength > 0);
-  }
-
-  function findLatestDraft() {
-    for (const [id] of newestFirst(readIndex())) {
-      const raw = localStorage.getItem(draftKey(id));
-      const draft = parseRecord(raw);
-      if (canRestore(draft)) return { id, raw, draft };
-      // Ignore malformed entries. Retire older clean copies left by
-      // releases that used to save every document, even unchanged files.
-      if (draft?.dirty === false) removeDraft(id, raw);
-    }
-    return null;
-  }
-
-  function tryRestoreSnapshot() {
-    try {
-      const previous = findLatestDraft();
-      if (!previous) return;
-      const { id, raw, draft } = previous;
-      const when = Number.isFinite(draft.ts) ? new Date(draft.ts).toLocaleString() : 'earlier';
-      if (!confirm(`A previous UNSAVED SESSION was found (${when}). Restore it?`)) {
-        removeDraft(id, raw);
-        showAppStatus('Recovery copy discarded.');
-        return;
-      }
-
-      pendingRestore = { id, raw };
-      replaceDocument({
-        text: draft.text,
-        name: draft.name,
-        eol: LINE_ENDINGS.includes(draft.eol) ? draft.eol : detectLineEnding(draft.text) ?? 'lf',
-        recovery: draft
-      });
-      if (flushRecovery()) showAppStatus('Unsaved session restored.');
-    } catch {
-      warnAboutRecovery();
-    }
-  }
-
-  // Mobile browsers can suspend a background tab before pagehide or before
-  // the debounce expires. Flush on both paths and cancel the pending timer.
-  window.addEventListener('pagehide', flushRecovery);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushRecovery();
+    }),
+    restore: draft => replaceDocument({
+      text: draft.text,
+      name: draft.name,
+      eol: LINE_ENDINGS.includes(draft.eol) ? draft.eol : detectLineEnding(draft.text) ?? 'lf',
+      large: draft.large === true,
+      recovery: draft
+    })
   });
+
+  function scheduleAutosave(length) {
+    if (!reader.viewing) drafts.schedule(length ?? editor.textLength ?? editor.value.length);
+  }
 
   // =========================
   // File commands and keyboard shortcuts
@@ -907,6 +783,7 @@
   // Save As always asks for a destination. Save reuses a handle only when
   // the editor still owns it. A manual rename releases that handle.
   async function saveDocument({ saveAs = false } = {}) {
+    if (reader.viewing) return;
     if (saveInProgress) {
       showAppStatus('Save in progress. Please wait.');
       return;
@@ -916,7 +793,7 @@
     const text = editor.value;
     const name = documentName;
     const lineEnding = eolSelect.value;
-    const contents = normalizeEOL(text, lineEnding);
+    const parts = files.outputParts(text, lineEnding, normalizeEOL);
     let target = saveAs ? null : currentFileHandle;
     const needsPicker = !target;
     let savedName = name;
@@ -925,7 +802,7 @@
     saveInProgress = true;
     try {
       if (!supportsFileSystemAccess()) {
-        downloadFileFallback(name, contents);
+        downloadFileFallback(name, parts);
         message = 'File downloaded';
       } else {
         if (needsPicker) {
@@ -943,7 +820,7 @@
           alert(warning);
           return;
         }
-        await writeToFileHandle(target, contents);
+        await files.write(target, parts);
         if (id !== documentId) return;
 
         // Save As changes the target only after the write commits. Respect
@@ -965,7 +842,7 @@
       updateDocumentIdentity();
       // A failed draft write has its own warning. Do not immediately
       // cover it with a success message for the earlier disk write.
-      if (flushRecovery()) {
+      if (drafts.flush()) {
         showAppStatus(isDirty() ? 'Earlier changes saved. New edits are unsaved.' : message);
       }
     } catch (error) {
@@ -994,7 +871,16 @@
 
   document.addEventListener('keydown', event => {
     if (event.isComposing || settingsDialog.open || fileDialog.open || editDialog.open) return;
+    if (byId('largeChoice').open || byId('loadingDialog').open) return;
+    if (search?.shortcut(event)) return;
     if (!event.ctrlKey && !event.metaKey) return;
+    const keyName = event.key.toLowerCase();
+    if (!reader.viewing && !event.shiftKey && !event.altKey && ['f', 'h', 'g'].includes(keyName)) {
+      event.preventDefault();
+      openSearch(keyName === 'g' ? 'goto' : 'find', captureScope());
+      if (keyName === 'h' && byId('findText').value) byId('replacementText').focus();
+      return;
+    }
 
     const key = (event.shiftKey ? 'shift+' : '') + event.key.toLowerCase();
     const command = shortcuts.get(key);
@@ -1016,11 +902,13 @@
     showStatistics: false,
     showLineNumbers: false,
     fontSize: 16,
+    tabWidth: 4,
     defaultLineEnding: 'crlf'
   });
   const MIN_FONT_SIZE = 12;
   const MAX_FONT_SIZE = 32;
   let preferences;
+  let displayed;
 
   function readPreferences() {
     const result = { ...DEFAULT_PREFERENCES };
@@ -1033,6 +921,7 @@
       for (const key of Object.keys(checkboxControls)) {
         if (typeof stored[key] === 'boolean') result[key] = stored[key];
       }
+      if ([2, 4, 8].includes(stored.tabWidth)) result.tabWidth = stored.tabWidth;
       const size = stored.fontSize;
       if (Number.isInteger(size) && size >= MIN_FONT_SIZE && size <= MAX_FONT_SIZE) {
         result.fontSize = size;
@@ -1056,19 +945,44 @@
 
   // Startup, a local change and a storage event all use the same rendering
   // rules. Apply related CSS changes together before measuring any lines.
-  function applyPreferences(next) {
-    const previous = preferences;
-    preferences = next;
+  // A document replacement has its own final status and gutter pass.
+  // Suppress intermediate measurements while the new layout is being set.
+  function applyPreferences(saved, { refresh = true } = {}) {
+    preferences = saved;
+    const previous = displayed;
+    const limited = largeMode || reader.viewing;
+    // Keep persisted values independent from temporary layout decisions.
+    // Opening a smaller file restores all four settings, even across tabs.
+    const next = limited ? {
+      ...saved,
+      spellcheck: false,
+      lineWrap: false,
+      showStatistics: false,
+      showLineNumbers: !reader.viewing && saved.showLineNumbers
+    } : saved;
+    displayed = next;
+    byId('largeLabel').hidden = !largeMode;
+    const note = byId('largeSettings');
+    note.hidden = !limited;
+    note.textContent = reader.viewing
+      ? 'Read-only preview. Editing, line numbers, wrapping and counts resume in a regular document.'
+      : 'Large file. Word wrap, spell check and character count are temporarily off.';
     for (const [key, control] of Object.entries(checkboxControls)) {
       control.checked = next[key];
+      control.disabled = reader.viewing || (largeMode && key !== 'showLineNumbers');
     }
 
     if (previous?.spellcheck !== next.spellcheck) editor.spellcheck = next.spellcheck;
     if (previous?.showStatistics !== next.showStatistics) {
       editorStatus.hidden = !next.showStatistics;
-      if (next.showStatistics) updateStatus();
+      if (refresh && next.showStatistics) updateStatus();
     }
 
+    const widthChanged = previous?.tabWidth !== next.tabWidth;
+    if (widthChanged) {
+      byId('tabWidth').value = String(next.tabWidth);
+      editor.style.tabSize = String(next.tabWidth);
+    }
     const resized = previous?.fontSize !== next.fontSize;
     const wrapChanged = previous?.lineWrap !== next.lineWrap;
     if (resized) renderFontSize(next.fontSize);
@@ -1077,10 +991,10 @@
       editor.style.overflowX = next.lineWrap ? 'hidden' : 'auto';
       editor.scrollLeft = 0;
     }
-    if (resized || wrapChanged || previous?.showLineNumbers !== next.showLineNumbers ||
+    if (widthChanged || resized || wrapChanged || previous?.showLineNumbers !== next.showLineNumbers ||
         previous?.showStatistics !== next.showStatistics) {
       lineNumbers.hidden = !next.showLineNumbers;
-      updateLineNumbers();
+      if (refresh) updateLineNumbers();
     }
   }
 
@@ -1097,6 +1011,10 @@
   for (const [key, control] of Object.entries(checkboxControls)) {
     control.addEventListener('change', () => changePreference(key, control.checked));
   }
+
+  byId('tabWidth').addEventListener('change', event => {
+    changePreference('tabWidth', Number(event.target.value));
+  });
 
   function changeFontSize(delta) {
     const size = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, preferences.fontSize + delta));
@@ -1133,20 +1051,23 @@
   const WRAP_AWARE_CHAR_LIMIT = 250000;
   let lineNumberMode = 'hidden';
   let renderedLineCount = 0;
+  let largeLineCount = null;
+  let simpleInsertion = false;
   let lineUpdatePending = false;
+  let wrapCache = null;
 
-  function countLogicalLines(text) {
+  function countLogicalLines(text, end = text.length) {
     // The textarea exposes newlines as LF, including pasted CRLF text.
     // There is always a first row and a final newline adds an empty row.
     let count = 1;
-    for (let i = 0; i < text.length; i++) {
-      if (text.charCodeAt(i) === 10) count++;
+    for (let i = text.indexOf('\n'); i >= 0 && i < end; i = text.indexOf('\n', i + 1)) {
+      count++;
     }
     return count;
   }
 
   function chooseLineNumberMode(text, count) {
-    if (!preferences.lineWrap) return 'nowrap';
+    if (!displayed.lineWrap) return 'nowrap';
     if (count <= WRAP_AWARE_LINE_LIMIT && text.length <= WRAP_AWARE_CHAR_LIMIT) return 'wrapped';
 
     // With no extra visual rows, labels depend only on logical line count.
@@ -1157,60 +1078,168 @@
     return editor.scrollHeight > unwrappedHeight + 1 ? 'wrapped' : 'fast';
   }
 
+  const MIRROR_PROPERTIES = [
+    'paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom',
+    'fontFamily', 'fontSize', 'lineHeight', 'whiteSpace', 'overflowWrap',
+    'wordBreak', 'letterSpacing', 'tabSize'
+  ];
+
   function syncMirrorBox() {
     // CSS sets the common monospace font, line height and vertical padding.
     // Mirror the textarea's available width after accounting for the gutter
     // and scrollbars. clientWidth includes padding and excludes borders.
     const style = getComputedStyle(editor);
-    mirror.style.width = editor.clientWidth + 'px';
-    for (const property of [
-      'paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom',
-      'fontFamily', 'fontSize', 'lineHeight', 'whiteSpace', 'overflowWrap',
-      'wordBreak', 'letterSpacing', 'tabSize'
-    ]) {
-      mirror.style[property] = style[property];
+    // Snapshot computed values before writing any styles. Alternating
+    // layout reads and style updates can force extra browser layout work.
+    const box = { width: editor.clientWidth + 'px' };
+    for (const property of MIRROR_PROPERTIES) box[property] = style[property];
+    for (const [property, value] of Object.entries(box)) {
+      if (mirror.style[property] !== value) mirror.style[property] = value;
     }
-    return parseFloat(style.lineHeight) || preferences.fontSize * 1.25;
+    return parseFloat(box.lineHeight) || preferences.fontSize * 1.25;
   }
 
-  function updateMirrorLines(lines) {
-    // Keep unchanged nodes so typing a character does not rebuild a whole
-    // document. Use textContent even for HTML files. Never parse file text
-    // as markup. A zero-width space gives an empty line a measurable height.
-    while (mirror.childElementCount > lines.length) mirror.lastElementChild.remove();
-    for (let i = 0; i < lines.length; i++) {
-      const row = mirror.children[i] ?? mirror.appendChild(document.createElement('div'));
+  // Rows are independent blocks in the hidden mirror. Reuse an exact
+  // browser measurement only when both the text and layout still match.
+  // Comparing the common ends also keeps the suffix valid when a newline
+  // is inserted or removed, including on paste, composition and Undo.
+  function changedRows(lines, previous) {
+    if (!previous) return { first: 0, end: lines.length, spans: new Uint32Array(lines.length) };
+
+    const old = previous.lines;
+    let first = 0;
+    while (first < lines.length && lines[first] === old[first]) first++;
+    let end = lines.length;
+    let oldEnd = old.length;
+    while (end > first && oldEnd > first && lines[end - 1] === old[oldEnd - 1]) {
+      end--;
+      oldEnd--;
+    }
+    if (old.length === lines.length) return { first, end, spans: previous.spans };
+
+    const spans = new Uint32Array(lines.length);
+    spans.set(previous.spans.subarray(0, first));
+    spans.set(previous.spans.subarray(oldEnd), end);
+    return { first, end, spans };
+  }
+
+  function writeMirrorRows(lines, first, end, base) {
+    // Batch every DOM write before measuring. Never interpret a file as
+    // HTML. A zero-width space gives an empty line its correct row height.
+    for (let i = first; i < end; i++) {
+      const row = mirror.children[i - base] ?? mirror.appendChild(document.createElement('div'));
       const content = lines[i] || '\u200b';
       if (row.textContent !== content) row.textContent = content;
     }
   }
 
-  function wrappedLabels(text) {
-    const lineHeight = syncMirrorBox();
-    const lines = text.split('\n');
-    const labels = [];
-    for (let first = 0; first < lines.length; first += WRAP_AWARE_LINE_LIMIT) {
-      const batch = lines.length <= WRAP_AWARE_LINE_LIMIT
-        ? lines : lines.slice(first, first + WRAP_AWARE_LINE_LIMIT);
-      updateMirrorLines(batch);
+  function alignMirrorRows(lines, previous, first, end) {
+    // Short files have one DOM node per line. A new file or a switch from
+    // a batched mirror needs a full copy. Otherwise keep both unchanged
+    // ends in place, even when pressing Enter near the top of the document.
+    if (!previous || previous.lines.length > WRAP_AWARE_LINE_LIMIT) {
+      while (mirror.childElementCount > lines.length) mirror.lastElementChild.remove();
+      writeMirrorRows(lines, 0, lines.length, 0);
+      return;
+    }
 
-      // Batch writes before reading layout. Continuations need a blank
-      // label each so wrapping one row never shifts subsequent numbers.
-      for (let i = 0; i < batch.length; i++) {
-        const height = mirror.children[i].getBoundingClientRect().height;
+    // Resize only the changed interval. The suffix starts at oldEnd before
+    // the edit and at end afterwards. Overlapping rows keep their nodes.
+    const oldEnd = end + previous.lines.length - lines.length;
+    const suffix = mirror.children[oldEnd] ?? null;
+    for (let i = oldEnd; i < end; i++) {
+      mirror.insertBefore(document.createElement('div'), suffix);
+    }
+    for (let i = oldEnd; i > end; i--) mirror.children[i - 1].remove();
+    writeMirrorRows(lines, first, end, 0);
+  }
+
+  function measureWrappedRows(lines, previous, lineHeight) {
+    const { first, end, spans } = changedRows(lines, previous);
+    const compact = lines.length <= WRAP_AWARE_LINE_LIMIT;
+    let labelsChanged = !previous || previous.lines.length !== lines.length;
+
+    // Larger files reuse the same limited workspace for each changed batch.
+    if (compact) alignMirrorRows(lines, previous, first, end);
+    for (let start = first; start < end; start += WRAP_AWARE_LINE_LIMIT) {
+      const stop = Math.min(end, start + WRAP_AWARE_LINE_LIMIT);
+      const base = compact ? 0 : start;
+      if (!compact) writeMirrorRows(lines, start, stop, base);
+      for (let i = start; i < stop; i++) {
+        const height = mirror.children[i - base].getBoundingClientRect().height;
         const rows = Math.max(1, Math.round(height / lineHeight));
-        labels.push(String(first + i + 1));
-        for (let row = 1; row < rows; row++) labels.push('');
+        if (spans[i] !== rows) labelsChanged = true;
+        spans[i] = rows;
       }
     }
+    return { spans, labelsChanged };
+  }
+
+  function updateWrappedNumbers(text) {
+    const lineHeight = syncMirrorBox();
+    // syncMirrorBox copies the current usable width, padding and typography.
+    // A different width (even from a new gutter digit) invalidates all rows.
+    const layout = mirror.style.cssText;
+    const previous = wrapCache?.layout === layout ? wrapCache : null;
+    const lines = text.split('\n');
+    const { spans, labelsChanged } = measureWrappedRows(lines, previous, lineHeight);
+    wrapCache = { layout, lines, spans };
+    if (!labelsChanged) return;
+
+    // A continuation occupies a blank gutter row. The final zero-width
+    // space prevents the browser from discarding a trailing empty line.
+    const labels = [];
+    for (let i = 0; i < spans.length; i++) {
+      labels.push(String(i + 1));
+      for (let row = 1; row < spans[i]; row++) labels.push('');
+    }
     if (labels.at(-1) === '') labels[labels.length - 1] = '\u200b';
-    return labels.join('\n');
+    const next = labels.join('\n');
+    if (lineNumbers.textContent !== next) lineNumbers.textContent = next;
+  }
+
+  function clearMirror() {
+    wrapCache = null;
+    mirror.replaceChildren();
+  }
+
+  function reserveGutterWidth(count) {
+    // Reserve the new digit width before measuring wrapped rows. At the
+    // transition from 9 to 10 lines the textarea becomes one column narrower.
+    const width = String(count).length + 'ch';
+    if (lineNumbers.style.width !== width) lineNumbers.style.width = width;
+  }
+
+  // Unwrapped large documents need only the numbers inside the viewport.
+  // A fractional scroll moves the first label by the same number of pixels
+  // as the first visible text row. No offscreen list or spacer is required.
+  function renderVisibleNumbers() {
+    if (largeLineCount === null) largeLineCount = countLogicalLines(editor.value);
+    const height = parseFloat(getComputedStyle(editor).lineHeight);
+    const scrollTop = editor.scrollTop;
+    const first = Math.floor(Math.max(0, scrollTop) / height);
+    const last = Math.min(largeLineCount, first + Math.ceil(editor.clientHeight / height) + 2);
+    const rows = [];
+    for (let row = first; row < last; row++) rows.push(row + 1);
+    reserveGutterWidth(largeLineCount);
+    if (lineNumberMode !== 'visible') {
+      clearMirror();
+      lineNumbers.textContent = '';
+      lineNumbers.scrollTop = 0;
+      lineNumbers.appendChild(document.createElement('span'));
+      lineNumberMode = 'visible';
+    }
+    const labels = lineNumbers.children[0];
+    const next = rows.join('\n');
+    if (labels.textContent !== next) labels.textContent = next;
+    const transform = 'translateY(' + (first * height - scrollTop) + 'px)';
+    if (labels.style.transform !== transform) labels.style.transform = transform;
   }
 
   function updateLineNumbers() {
     if (lineNumbers.hidden) {
       if (lineNumberMode !== 'hidden') {
-        mirror.replaceChildren();
+        clearMirror();
         lineNumbers.textContent = '';
         renderedLineCount = 0;
         lineNumberMode = 'hidden';
@@ -1218,19 +1247,23 @@
       return;
     }
 
+    if (largeMode) {
+      renderVisibleNumbers();
+      return;
+    }
+    if (lineNumberMode === 'visible') {
+      lineNumbers.textContent = '';
+      renderedLineCount = 0;
+    }
     const text = editor.value;
     const count = countLogicalLines(text);
-    // Reserve the new digit width *before* measuring wrapped rows. At the
-    // transition from 9 to 10 lines the textarea becomes one column narrower.
-    const width = String(count).length + 'ch';
-    if (lineNumbers.style.width !== width) lineNumbers.style.width = width;
+    reserveGutterWidth(count);
 
     const mode = chooseLineNumberMode(text, count);
     if (mode === 'wrapped') {
-      const labels = wrappedLabels(text);
-      if (lineNumbers.textContent !== labels) lineNumbers.textContent = labels;
+      updateWrappedNumbers(text);
     } else {
-      if (lineNumberMode === 'wrapped') mirror.replaceChildren();
+      if (lineNumberMode === 'wrapped') clearMirror();
       // When every row fits, the labels depend only on line count.
       // Use one preformatted text node instead of a DOM node per number.
       if (renderedLineCount !== count || lineNumberMode === 'wrapped') {
@@ -1252,10 +1285,98 @@
     });
   }
 
+  // A textarea has no public caret rectangle. Measure the same text with
+  // the existing wrap-aware typography in a temporary mirror. The gutter
+  // owns the original mirror and its children, which must remain untouched.
+  function reveal(start, end, mark = false) {
+    editor.setSelectionRange(start, end);
+    const height = syncMirrorBox();
+    const probe = mirror.cloneNode(false);
+    probe.removeAttribute('id');
+    probe.className = 'position-probe';
+    const text = editor.value;
+    const newline = text.indexOf('\n', end);
+    const first = largeMode && start ? text.lastIndexOf('\n', start - 1) + 1 : 0;
+    const rowOffset = first ? (countLogicalLines(text, first) - 1) * height : 0;
+    probe.textContent = text.slice(first, newline < 0 ? text.length : newline) + '\u200b';
+    mirror.after(probe);
+    // Keep the geometry read-only until the probe has been removed.
+    const range = document.createRange();
+    let rect;
+    let box;
+    let fragments;
+    try {
+      range.setStart(probe.firstChild, start - first);
+      range.setEnd(probe.firstChild, Math.min(start - first + 1, probe.firstChild.length));
+      rect = range.getBoundingClientRect();
+      box = probe.getBoundingClientRect();
+      box = { top: box.top - rowOffset, left: box.left };
+      if (mark) {
+        range.setEnd(probe.firstChild, end - first);
+        fragments = range.getClientRects();
+      }
+    } finally {
+      probe.remove();
+    }
+    const top = rect.top - box.top;
+    const left = rect.left - box.left;
+    if (mark) paintMatch(fragments, box, rect, height);
+    if (top < editor.scrollTop || top + height > editor.scrollTop + editor.clientHeight) {
+      editor.scrollTop = Math.max(0, top - editor.clientHeight / 3);
+    }
+    if (!displayed.lineWrap && (left < editor.scrollLeft || left + height > editor.scrollLeft + editor.clientWidth)) {
+      editor.scrollLeft = Math.max(0, left - editor.clientWidth / 3);
+    }
+    if (mark) alignMatch();
+  }
+
+  function paintMatch(fragments, box, rect, height) {
+    // Match rectangles are local to the line layout. Scrolling shifts
+    // the marker, never the textarea contents or the line-number mirror.
+    const layer = byId('matchLayer');
+    const marks = document.createDocumentFragment();
+    layer.style.left = editor.offsetLeft + 'px';
+    layer.style.top = editor.offsetTop + 'px';
+    layer.style.width = editor.clientWidth + 'px';
+    layer.style.height = editor.clientHeight + 'px';
+    for (const fragment of fragments) {
+      if (fragment.top - rect.top > editor.clientHeight) break;
+      const item = document.createElement('span');
+      item.style.top = fragment.top - box.top + 'px';
+      item.style.left = fragment.left - box.left + 'px';
+      item.style.width = Math.max(3, fragment.width) + 'px';
+      item.style.height = height + 'px';
+      marks.appendChild(item);
+    }
+    layer.replaceChildren(marks);
+    layer.hidden = false;
+  }
+
+  function alignMatch() {
+    const layer = byId('matchLayer');
+    if (layer.hidden) return;
+    for (const item of layer.children) {
+      item.style.transform = 'translate(' + (-editor.scrollLeft) + 'px,' + (-editor.scrollTop) + 'px)';
+    }
+  }
+
   editor.addEventListener('scroll', () => {
-    if (!lineNumbers.hidden) lineNumbers.scrollTop = editor.scrollTop;
+    if (!lineNumbers.hidden) {
+      if (largeMode) scheduleLineNumbers();
+      else lineNumbers.scrollTop = editor.scrollTop;
+    }
+    if (search) alignMatch();
   });
   window.addEventListener('resize', scheduleLineNumbers);
+
+  // A scrollbar or container resize can change the wrapping width without
+  // resizing the window. A newly available font can change glyph widths
+  // even when its CSS name stays the same.
+  if (window.ResizeObserver) new ResizeObserver(scheduleLineNumbers).observe(editor);
+  document.fonts?.addEventListener('loadingdone', () => {
+    wrapCache = null;
+    scheduleLineNumbers();
+  });
 
   // =========================
   // Clipboard and text changes
@@ -1279,7 +1400,7 @@
   editor.addEventListener('cut', event => {
     // Only take over Cut if a native deletion succeeded. Otherwise let
     // the browser handle the original command and its own clipboard data.
-    if (writeSelection(event) && replaceNativeSelection('')) event.preventDefault();
+    if (!reader.viewing && writeSelection(event) && replaceNativeSelection('')) event.preventDefault();
   });
 
   // Paste → after the native paste completes, collapse selection to caret end
@@ -1300,10 +1421,31 @@
 
   // A native paste fires input, so no second timer is needed. Keep the
   // dirty indicator immediate and defer layout and storage independently.
-  function handleTextChange() {
-    updateStatus();
+  // Ordinary typing with an empty selection cannot remove a line. Only
+  // trust a matching beforeinput/input pair. Undo, paste, composition and
+  // range edits fall back to a full count once per animation frame.
+  editor.addEventListener('beforeinput', event => {
+    simpleInsertion = largeMode && !lineNumbers.hidden && event.inputType === 'insertText' && !event.isComposing &&
+      editor.selectionStart === editor.selectionEnd;
+  });
+
+  function handleTextChange(event) {
+    const length = editor.textLength ?? editor.value.length;
+    if (!simpleInsertion || event?.inputType !== 'insertText' || !event.data || /[\r\n]/.test(event.data)) {
+      largeLineCount = null;
+    }
+    simpleInsertion = false;
+    // Hysteresis prevents toggling the entire layout on every keystroke
+    // near the threshold. A large paste and Undo use the same policy.
+    if ((!largeMode && length >= files.LARGE) || (largeMode && length < files.MiB)) {
+      largeMode = !largeMode;
+      applyPreferences(preferences, { refresh: false });
+    }
+    // Share one native length read across all three consumers. Same-size
+    // changes still compare the full saved text for accurate Undo state.
+    updateStatus(length);
     scheduleLineNumbers();
-    scheduleAutosave();
+    scheduleAutosave(length);
   }
 
   editor.addEventListener('input', handleTextChange);
@@ -1371,15 +1513,14 @@
   const editProgress = byId('editProgress');
   const editMessage = byId('editMessage');
 
-  // A browser prompt keeps editing of command parameters out of the
-  // document's native history. In-page Find fields added invisible Ctrl+Z
-  // steps to the page-wide undo chains in WebKit and Chromium.
-  const WORKER_TEXT_THRESHOLD = 50000;
+  const workerURL = 'assets/edits.js?v=' + getMetaContent('version');
+  const menuRunner = window.createSopteRunner(workerURL, showMenuProgress);
   const SHOW_PROGRESS_AFTER_MS = 200;
-  let lastFind = '';
+  const lineCommands = new Set(['duplicateLine', 'deleteLine', 'moveUp', 'moveDown', 'above', 'below']);
+  let search = null;
   let pointerScope = null;
   let editScope = null;
-  let editJob = null;
+  let progressTimer;
 
   function captureScope() {
     const { selectionStart: start, selectionEnd: end, selectionDirection: direction } = editor;
@@ -1393,16 +1534,22 @@
   editButton.addEventListener('pointerdown', () => { pointerScope = captureScope(); });
   editButton.addEventListener('pointercancel', () => { pointerScope = null; });
   editButton.addEventListener('click', event => {
+    search?.close(false);
     editScope = event.detail && pointerScope ? pointerScope : captureScope();
     pointerScope = null;
     const { start, end, text } = editScope;
     const scopeLabel = byId('editScope');
     if (start !== end) {
-      const count = countCharacters(text.slice(start, end));
-      scopeLabel.textContent = 'Selected text · ' + formatCount(count);
+      // Keep the menu responsive when a user selects a multi-megabyte file.
+      scopeLabel.textContent = largeMode && end - start >= files.MiB
+        ? 'Selected text'
+        : 'Selected text · ' + formatCount(countCharacters(text.slice(start, end)));
     } else {
       scopeLabel.textContent = text ? 'Entire document' : 'Empty document';
     }
+    byId('lineScope').textContent = start === end
+      ? 'Applies to the current line only.'
+      : 'Applies to complete selected lines only.';
     editMessage.textContent = '';
     editCommands.disabled = !text;
     for (const group of editCommands.querySelectorAll('details')) group.open = false;
@@ -1411,18 +1558,25 @@
     editButton.setAttribute('aria-expanded', 'true');
   });
 
-  function stopJob() {
-    if (!editJob) return;
-    clearTimeout(editJob.timer);
-    editJob.worker.terminate();
-    editJob = null;
+  // Keep worker ownership separate from the delayed progress indicator.
+  // A fast response never flashes a spinner or moves focus to Cancel.
+  function showMenuProgress(busy) {
+    clearTimeout(progressTimer);
+    editCommands.disabled = busy;
     editCommands.hidden = false;
-    editCommands.disabled = false;
     editProgress.hidden = true;
+    if (busy) {
+      progressTimer = setTimeout(() => {
+        if (!menuRunner.busy) return;
+        editCommands.hidden = true;
+        editProgress.hidden = false;
+        byId('cancelEdit').focus();
+      }, SHOW_PROGRESS_AFTER_MS);
+    }
   }
 
   function invalidateScope() {
-    stopJob();
+    menuRunner.cancel();
     editScope = null;
     pointerScope = null;
     if (editDialog.open) editDialog.close();
@@ -1434,12 +1588,11 @@
     editButton.setAttribute('aria-expanded', 'false');
   });
   byId('cancelEdit').addEventListener('click', () => {
-    stopJob();
+    menuRunner.cancel();
     editDialog.close();
   });
 
   function reportEditProblem(message) {
-    stopJob();
     editMessage.textContent = message;
     editDialog.scrollTop = 0;
   }
@@ -1455,29 +1608,55 @@
     editor.setSelectionRange(start, end, direction);
   }
 
-  function finishEdit(scope, result) {
-    stopJob();
+  // One native commit for one action, including Replace All and line moves.
+  // Do not rewrite the textarea or manufacture an Undo/Redo history.
+  function commit(from, to, result, direction = 'forward') {
+    focusRange(from, to, direction);
+    return replaceNativeSelection(result);
+  }
+
+  function openSearch(command, scope) {
+    if (editDialog.open) editDialog.close();
+    search ??= window.createSopteSearch({
+      editor, commit, reveal, countLines: countLogicalLines,
+      runner: window.createSopteRunner(workerURL),
+      notify: showAppStatus
+    });
+    search.open(command, scope);
+  }
+
+  // A line command can expand the replacement range to swap neighbors.
+  // Other transformations operate on the exact selection or the whole file.
+  // Resolve that decision once, before any asynchronous work begins.
+  function transformRange(scope) {
+    if (scope.start !== scope.end) return { from: scope.start, to: scope.end };
+    return { from: 0, to: scope.text.length };
+  }
+
+  function applyMenuEdit(scope, plan) {
     if (!currentScope(scope)) {
       if (editDialog.open) reportEditProblem('Document changed. Close Edit and try again.');
       return;
     }
-    const selected = scope.start !== scope.end;
-    const start = selected ? scope.start : 0;
-    const end = selected ? scope.end : scope.text.length;
-    if (result === scope.text.slice(start, end)) {
+    const { from, to, result } = plan;
+    if (scope.text.slice(from, to) === result) {
       reportEditProblem('No changes needed.');
       return;
     }
 
-    focusRange(start, end, scope.direction);
-    const changed = replaceNativeSelection(result);
-    if (!changed) {
+    // Line plans specify their destination. Ordinary transformations keep
+    // the selection direction and scroll position from the original text.
+    const isLineEdit = plan.position !== undefined;
+    const direction = isLineEdit ? 'forward' : scope.direction;
+    if (!commit(from, to, result, direction)) {
       editor.setSelectionRange(scope.start, scope.end, scope.direction);
       showAppStatus('This browser could not apply the edit. Text unchanged.');
-    } else if (selected) {
-      // Keep exactly the transformed selection, even if the number of code
-      // units changed (for example the uppercase form of a German sharp s).
-      editor.setSelectionRange(start, start + result.length, scope.direction);
+    } else if (isLineEdit) {
+      reveal(plan.position, plan.position + plan.extent);
+      return;
+    } else if (scope.start !== scope.end) {
+      // Case conversion can change the number of UTF-16 units in a word.
+      editor.setSelectionRange(from, from + result.length, scope.direction);
     } else {
       const caret = Math.min(scope.start, editor.value.length);
       editor.setSelectionRange(caret, caret);
@@ -1486,82 +1665,59 @@
     editor.scrollLeft = scope.left;
   }
 
-  function runLargeEdit(scope, request) {
-    const version = getMetaContent('version');
-    const worker = new Worker('assets/edits.js?v=' + version);
-    // Hold the dialog open while work is outstanding. Cancel terminates
-    // the worker before any mutation. Queued late messages are ignored.
-    const job = { worker };
-    editJob = job;
-    editCommands.disabled = true;
-    job.timer = setTimeout(() => {
-      if (editJob !== job) return;
-      editCommands.hidden = true;
-      editProgress.hidden = false;
-      byId('cancelEdit').focus();
-    }, SHOW_PROGRESS_AFTER_MS);
-    worker.onmessage = ({ data }) => {
-      if (editJob !== job) return;
-      if (data.error) reportEditProblem(data.error);
-      else finishEdit(scope, data.text);
-    };
-    worker.onerror = () => {
-      if (editJob === job) reportEditProblem('Could not process this edit. Text unchanged.');
-    };
-    worker.postMessage(request);
+  // Prompts belong to the user interface. The worker receives plain values
+  // and never opens UI. Cancel a prompt without even starting the operation.
+  function readArguments(command, scope) {
+    if (command === 'ascii') {
+      const target = scope.start === scope.end ? 'the entire document' : 'the selection';
+      const warning = 'Remove all non-ASCII characters, including accented letters and emoji, from ';
+      if (!confirm(warning + target + '?')) return null;
+    }
+    if (command === 'prefix' || command === 'suffix') {
+      const affix = window.prompt('Text to add as a ' + command + ' to each line', '');
+      return affix === null ? null : { affix };
+    }
+    if (command === 'chunk') {
+      const size = window.prompt('Characters per chunk', '80');
+      return size === null ? null : { size: Number(size) };
+    }
+    return {};
+  }
+
+  function runTransform(scope, command) {
+    const args = readArguments(command, scope);
+    if (!args) return;
+    const { from, to } = transformRange(scope);
+    const text = scope.text.slice(from, to);
+    const request = { command, text, tabWidth: preferences.tabWidth, ...args };
+    menuRunner.run(request, result => applyMenuEdit(scope, { from, to, result }), reportEditProblem);
   }
 
   editCommands.addEventListener('click', event => {
     const command = event.target.closest('button[data-edit]')?.dataset.edit;
     const scope = editScope;
-    if (!command || !scope || editJob) return;
+    if (!command || !scope || menuRunner.busy) return;
     if (!currentScope(scope)) {
       reportEditProblem('Document changed. Close Edit and try again.');
       return;
     }
-    const selected = scope.start !== scope.end;
-    const text = selected ? scope.text.slice(scope.start, scope.end) : scope.text;
-    const request = { command, text };
+
     editMessage.textContent = '';
     if (command === 'select') {
       focusRange(0, scope.text.length);
-      return;
-    }
-    if (command === 'find' || command === 'replace') {
-      const find = window.prompt('Find exact text (case-sensitive)', lastFind);
-      if (find === null) return;
-      lastFind = find;
-      if (!find) return reportEditProblem('Enter text to find.');
-      const index = text.indexOf(find);
-      if (index < 0) return reportEditProblem('No matches in this range.');
-      if (command === 'find') {
-        const start = index + (selected ? scope.start : 0);
-        focusRange(start, start + find.length);
-        return;
+    } else if (command === 'find' || command === 'goto') {
+      openSearch(command, scope);
+    } else if (lineCommands.has(command)) {
+      try {
+        applyMenuEdit(scope, window.sopteLinePlan(scope, command));
+      } catch (error) {
+        reportEditProblem(error.message);
       }
-      request.find = find;
-      request.replacement = window.prompt('Replace all matches with (leave empty to delete)', '');
-      if (request.replacement === null) return;
-    }
-    if (command === 'ascii' && !confirm('Remove all non-ASCII characters, including accented letters and emoji, from ' +
-        (selected ? 'the selection?' : 'the entire document?'))) return;
-    if (command === 'prefix' || command === 'suffix') {
-      request.affix = window.prompt('Text to add as a ' + command + ' to each line', '');
-      if (request.affix === null) return;
-    }
-    if (command === 'chunk') {
-      const size = window.prompt('Characters per chunk', '80');
-      if (size === null) return;
-      request.size = Number(size);
-    }
-
-    try {
-      if (text.length >= WORKER_TEXT_THRESHOLD) runLargeEdit(scope, request);
-      else finishEdit(scope, window.sopteTransform(request));
-    } catch (error) {
-      reportEditProblem(error.message);
+    } else {
+      runTransform(scope, command);
     }
   });
+
 
   // =========================
   // Drag-and-drop file open
@@ -1711,6 +1867,7 @@
   // original click within the current user activation.
   function bindDialog(trigger, dialog) {
     trigger.addEventListener('click', () => {
+      search?.close(false);
       // A mobile keyboard should not remain open behind the dialog.
       if (document.activeElement === editor) editor.blur();
       dialog.showModal();
@@ -1725,7 +1882,7 @@
 
   // The same shortcuts use Command instead of Ctrl on Apple desktops.
   if (/Mac/i.test(navigator.platform)) {
-    for (const hint of fileDialog.querySelectorAll('kbd')) {
+    for (const hint of document.querySelectorAll('#fileDialog kbd, #editDialog kbd')) {
       hint.textContent = hint.textContent.replace('Ctrl', '⌘');
     }
   }
@@ -1769,7 +1926,7 @@
 
   // launchQueue delivers the file asynchronously. A recovery prompt would
   // compete with that launch and could replace the requested document.
-  if (!isFileHandlerLaunch) tryRestoreSnapshot();
+  if (!isFileHandlerLaunch) drafts.load();
 
   // Desktop keyboard users can type immediately. On touch-first devices,
   // leave the software keyboard closed until the user taps the editor.

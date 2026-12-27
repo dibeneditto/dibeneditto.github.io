@@ -8,25 +8,31 @@
 
 <meta name="author" content="Lukas W. DiBeneditto">
 <meta name="created" content="2025-09-12">
-<meta name="modified" content="2026-12-19">
+<meta name="modified" content="2026-12-24">
 <meta name="publisher" content="dibeneditto.com">
 <meta name="description" content="A privacy-focused, browser-based plain text editor that works offline to open, edit, and save local text files.">
-<meta name="version" content="v20261219.02.02">
+<meta name="version" content="v20261226.05.01">
 <meta name="theme-color" content="#ffffff">
 
 <link rel="canonical" href="https://dibeneditto.com/tools/sopte/">
-<link rel="icon" type="image/png" href="assets/icon-192.png">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
+<!-- These icons belong to SOPTE only. The website keeps its own favicon.
+     Size-specific exports preserve the narrow cursor on small tab icons. -->
+<link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png?v=v20261226.05.01">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png?v=v20261226.05.01">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=v20261226.05.01">
 <link rel="manifest" href="manifest.webmanifest">
 
 <!-- The uploaded site.css v21 and site.js v3 remain authoritative and unchanged.
      The editor-specific layout is an intentional exception to article chrome. -->
 <link rel="stylesheet" href="/assets/site.css">
-<link rel="stylesheet" href="assets/sopte.css?v=v20261219.02.02">
+<link rel="stylesheet" href="assets/sopte.css?v=v20261226.05.01">
 <script src="/assets/site.js" defer></script>
-<script src="assets/file-types.js?v=v20261219.02.02" defer></script>
-<script src="assets/edits.js?v=v20261219.02.02" defer></script>
-<script src="assets/sopte.js?v=v20261219.02.02" defer></script>
+<script src="assets/file-types.js?v=v20261226.05.01" defer></script>
+<script src="assets/large-files.js?v=v20261226.05.01" defer></script>
+<script src="assets/recovery.js?v=v20261226.05.01" defer></script>
+<script src="assets/edits.js?v=v20261226.05.01" defer></script>
+<script src="assets/search.js?v=v20261226.05.01" defer></script>
+<script src="assets/sopte.js?v=v20261226.05.01" defer></script>
 </head>
 <body class="sopte-page">
 
@@ -62,8 +68,73 @@
        changes the proposed save destination, never renames a disk file. -->
   <div class="filename-bar">
     <input id="fileName" aria-label="File name" type="text" value="untitled.txt" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+    <span id="largeLabel" hidden>Large file</span>
     <span id="dirtyIndicator" hidden aria-label="Unsaved changes" title="Unsaved changes">*</span>
   </div>
+
+  <div id="recoveryWarning" role="alert" hidden>Recovery unavailable. Save your changes before closing.</div>
+  <div id="previewBar" hidden>
+    <span id="pageLabel" role="status"></span>
+    <button id="previousPage" aria-label="Previous page">‹</button>
+    <input id="pagePosition" type="range" min="1" aria-label="Preview page">
+    <button id="nextPage" aria-label="Next page">›</button>
+  </div>
+
+  <dialog id="largeChoice" class="app-dialog" aria-labelledby="largeTitle">
+    <form method="dialog" class="large-dialog-body">
+      <h2 id="largeTitle">Open large file</h2>
+      <p id="largeSize"></p>
+      <p>Read one page at a time to limit memory use. Pages can split long lines.</p>
+      <p>Editing loads the entire file and may slow down or crash this tab. Save other work first.</p>
+      <button value="view" autofocus>View read-only</button>
+      <button value="edit">Edit full file</button>
+      <button value="cancel">Cancel</button>
+    </form>
+  </dialog>
+  <dialog id="loadingDialog" class="app-dialog" aria-labelledby="readingTitle">
+    <div class="large-dialog-body">
+      <h2 id="readingTitle">Opening file…</h2>
+      <progress id="readProgress" aria-label="Bytes read"></progress>
+      <button id="cancelRead" type="button">Cancel</button>
+    </div>
+  </dialog>
+
+  <!-- Search temporarily takes the filename row's place. Keep the editor
+       visible and its selection separate from the two query fields. -->
+  <section id="searchPanel" hidden aria-label="Find and replace">
+    <div class="search-row">
+      <textarea id="findText" rows="1" placeholder="Find" aria-label="Find" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+      <button id="previousMatch" aria-label="Previous match" title="Previous match">↑</button>
+      <button id="nextMatch" aria-label="Next match" title="Next match (Enter)">↓</button>
+      <button id="closeSearch" aria-label="Close search" title="Close (Esc)">×</button>
+    </div>
+    <div class="search-row">
+      <textarea id="replacementText" rows="1" placeholder="Replace with" aria-label="Replace with" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+      <button id="replaceOne">Replace</button>
+      <button id="replaceAll">Replace all</button>
+    </div>
+    <div class="search-row search-info">
+      <span id="searchStatus" role="status" aria-live="polite"></span>
+      <button id="searchOptionsBtn" aria-expanded="false" aria-controls="searchOptions">Options</button>
+    </div>
+    <div id="searchOptions" hidden>
+      <label><input id="matchCase" type="checkbox" checked> Match case</label>
+      <label><input id="wholeWord" type="checkbox"> Whole words</label>
+      <label><input id="wrapSearch" type="checkbox" checked> Wrap around</label>
+      <label><input id="inSelection" type="checkbox"> In selection</label>
+      <label><input id="escapes" type="checkbox"> Use \n, \r, \t, \\</label>
+      <small>Shift+Enter inserts a line break.</small>
+    </div>
+  </section>
+
+  <section id="goPanel" hidden aria-label="Go to line">
+    <div class="search-row">
+      <input id="lineTarget" type="text" inputmode="numeric" autocomplete="off" aria-label="Line number">
+      <button id="goLine">Go</button>
+      <button id="closeGo" aria-label="Close go to line">×</button>
+    </div>
+    <div id="lineMessage" role="status"></div>
+  </section>
 
   <!-- File commands share a single menu. Save remains available
        through the keyboard shortcut even when this dialog is closed. -->
@@ -94,10 +165,17 @@
     <div id="editMessage" role="status" aria-live="polite"></div>
     <fieldset id="editCommands" aria-label="Text commands">
       <button type="button" data-edit="select">Select all</button>
+      <button type="button" data-edit="find">Find and replace… <kbd>Ctrl+F</kbd></button>
+      <button type="button" data-edit="goto">Go to line… <kbd>Ctrl+G</kbd></button>
       <details name="edit">
-        <summary>Find and replace</summary>
-        <button type="button" data-edit="find">Find first match…</button>
-        <button type="button" data-edit="replace">Replace all matches…</button>
+        <summary>Move and edit lines</summary>
+        <p id="lineScope"></p>
+        <button type="button" data-edit="duplicateLine">Duplicate</button>
+        <button type="button" data-edit="deleteLine">Delete</button>
+        <button type="button" data-edit="moveUp">Move up</button>
+        <button type="button" data-edit="moveDown">Move down</button>
+        <button type="button" data-edit="above">Insert blank line above</button>
+        <button type="button" data-edit="below">Insert blank line below</button>
       </details>
       <details name="edit">
         <summary>Change case</summary>
@@ -106,28 +184,59 @@
         <button type="button" data-edit="title">Title Case</button>
         <button type="button" data-edit="sentence">Sentence case</button>
         <button type="button" data-edit="invert">Invert case</button>
+        <button type="button" data-edit="titleKeep">Capitalize words · keep other letters</button>
+        <button type="button" data-edit="sentenceKeep">Capitalize sentences · keep other letters</button>
       </details>
       <details name="edit">
         <summary>Whitespace</summary>
         <button type="button" data-edit="trimStart">Remove leading spaces and tabs</button>
         <button type="button" data-edit="trimEnd">Remove trailing spaces and tabs</button>
+        <button type="button" data-edit="trimBoth">Trim both ends of each line</button>
         <button type="button" data-edit="spaces">Collapse repeated spaces</button>
         <button type="button" data-edit="blank">Remove blank lines</button>
-        <button type="button" data-edit="breaks">Collapse repeated line breaks</button>
+        <button type="button" data-edit="paragraphs">Keep one blank line between paragraphs</button>
+        <button type="button" data-edit="breaks">Collapse line breaks to one</button>
         <button type="button" data-edit="join">Replace line breaks with spaces</button>
-        <button type="button" data-edit="expandTabs">Tabs to four spaces</button>
-        <button type="button" data-edit="tabs">Four spaces to a tab</button>
+        <button type="button" data-edit="unjoin">Remove line breaks without spaces</button>
+        <button type="button" data-edit="ensureEnd">Ensure final line break</button>
+        <button type="button" data-edit="stripEnd">Remove trailing line breaks</button>
       </details>
       <details name="edit">
-        <summary>Lines</summary>
+        <summary>Indentation and tabs</summary>
+        <button type="button" data-edit="indent">Indent</button>
+        <button type="button" data-edit="outdent">Unindent</button>
+        <button type="button" data-edit="expandLeading">Tabs to spaces · indentation only</button>
+        <button type="button" data-edit="compressLeading">Spaces to tabs · indentation only</button>
+        <button type="button" data-edit="expandTabs">Tabs to spaces · everywhere</button>
+        <button type="button" data-edit="tabs">Spaces to tabs · everywhere</button>
+      </details>
+      <details name="edit">
+        <summary>Sort and organize lines</summary>
         <button type="button" data-edit="ascending">Sort ascending</button>
         <button type="button" data-edit="descending">Sort descending</button>
+        <button type="button" data-edit="ignoreCase">Sort A–Z · ignore case</button>
+        <button type="button" data-edit="numeric">Sort by leading number</button>
+        <button type="button" data-edit="length">Sort shortest to longest</button>
         <button type="button" data-edit="unique">Remove duplicate lines</button>
+        <button type="button" data-edit="consecutive">Remove consecutive duplicates</button>
         <button type="button" data-edit="reverse">Reverse order</button>
         <button type="button" data-edit="shuffle">Shuffle</button>
         <button type="button" data-edit="number">Number lines</button>
+        <button type="button" data-edit="unnumber">Remove list numbers</button>
         <button type="button" data-edit="prefix">Add prefix…</button>
         <button type="button" data-edit="suffix">Add suffix…</button>
+      </details>
+      <details name="edit">
+        <summary>Convert</summary>
+        <button type="button" data-edit="camel">camelCase</button>
+        <button type="button" data-edit="pascal">PascalCase</button>
+        <button type="button" data-edit="snake">snake_case</button>
+        <button type="button" data-edit="kebab">kebab-case</button>
+        <button type="button" data-edit="constant">CONSTANT_CASE</button>
+        <button type="button" data-edit="htmlEncode">Escape HTML characters</button>
+        <button type="button" data-edit="htmlDecode">Decode HTML escapes</button>
+        <button type="button" data-edit="urlEncode">Encode URL component</button>
+        <button type="button" data-edit="urlDecode">Decode URL component</button>
       </details>
       <details name="edit">
         <summary>More tools</summary>
@@ -149,6 +258,7 @@
         <button class="close-btn" type="submit" aria-label="Close settings">×</button>
       </form>
     </div>
+    <p id="largeSettings" hidden></p>
     <div class="dialog-body settingsOptions">
       <div class="settingsOption">
         <label for="linewrap">Word wrap</label>
@@ -173,6 +283,14 @@
           <output id="fontSizeValue" aria-live="polite">16 px</output>
           <button id="fontSizeIncrease" type="button" aria-label="Increase font size">+</button>
         </div>
+      </div>
+      <div class="settingsOption">
+        <label for="tabWidth">Tab width</label>
+        <select id="tabWidth">
+          <option value="2">2 spaces</option>
+          <option value="4" selected>4 spaces</option>
+          <option value="8">8 spaces</option>
+        </select>
       </div>
       <div class="settingsOption">
         <span>Character encoding</span><span id="encodingText">UTF-8</span>
@@ -237,6 +355,7 @@
       <div id="lineNumbers" aria-hidden="true" hidden></div>
       <textarea id="editor" aria-label="Document text" spellcheck="false"></textarea>
       <!-- Hidden measurement mirror aligns logical line numbers to wrapped rows. -->
+      <div id="matchLayer" aria-hidden="true" hidden></div>
       <div id="editorMirror" aria-hidden="true"></div>
     </div>
   </div>

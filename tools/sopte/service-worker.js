@@ -2,24 +2,37 @@
 //
 // Change this when releasing a new version of cached application resources.
 // Old SOPTE caches will be removed by the activate handler.
-const CACHE_VERSION = 'v20261219.02.02';
+const CACHE_VERSION = 'v20261226.05.01';
 
 importScripts('./assets/file-types.js?v=' + CACHE_VERSION);
 
 const CACHE_PREFIX = 'sopte-v';
 const CACHE_NAME = `sopte-${CACHE_VERSION}`;
 
-// Keep application icons beside the editor assets. Refresh the icons
-// together with the manifest because none of these URLs are versioned.
-const ICON_PATHS = ['./assets/icon-192.png', './assets/icon-512.png'];
+// Use the same release URLs in the page, manifest and offline cache.
+// Stable filenames keep deployment simple. The query string distinguishes
+// the new artwork from older images a browser may still have on disk.
+const ICON_PATHS = [
+  'favicon-16.png',
+  'favicon-32.png',
+  'apple-touch-icon.png',
+  'icon-192.png',
+  'icon-512.png'
+].map(name => `./assets/${name}?v=${CACHE_VERSION}`);
+
+const ENGINE_PATH = './assets/text-engine.wasm?v=' + CACHE_VERSION;
 
 const APP_SHELL = [
+  ENGINE_PATH,
   './',
   './manifest.webmanifest',
   ...ICON_PATHS,
   `./assets/sopte.css?v=${CACHE_VERSION}`,
   `./assets/file-types.js?v=${CACHE_VERSION}`,
+  `./assets/large-files.js?v=${CACHE_VERSION}`,
+  `./assets/recovery.js?v=${CACHE_VERSION}`,
   `./assets/edits.js?v=${CACHE_VERSION}`,
+  `./assets/search.js?v=${CACHE_VERSION}`,
   `./assets/sopte.js?v=${CACHE_VERSION}`,
   '/assets/site.css'
 ];
@@ -43,7 +56,17 @@ async function verifyCachedRelease(cache) {
     if (!response) throw new Error('Missing cached file ' + path);
 
     let version;
-    if (path === './manifest.webmanifest') {
+    if (path === ENGINE_PATH) {
+      // Check the same versioned export the editing worker calls. Browsers
+      // that block module compilation can still install the JavaScript app.
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const marker = 'sopte_' + CACHE_VERSION;
+      const signature = [0, 97, 115, 109, 1, 0, 0, 0];
+      if (signature.every((value, index) => bytes[index] === value) &&
+          new TextDecoder().decode(bytes).includes(marker)) {
+        version = CACHE_VERSION;
+      }
+    } else if (path === './manifest.webmanifest') {
       version = (await response.json()).version;
     } else if (path === './') {
       const html = await response.text();
