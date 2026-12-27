@@ -1,4 +1,4 @@
-// SOPTE v20261226.05.01 — text file extensions shared by the page and worker.
+// SOPTE v20261226.05.02 — text file extensions shared by the page and worker.
 //
 // The application and its service worker cannot share localStorage. Store
 // just the chosen extensions in a separate cache that survives shell updates.

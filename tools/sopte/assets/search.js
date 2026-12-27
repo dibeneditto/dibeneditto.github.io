@@ -1,4 +1,4 @@
-// SOPTE v20261226.05.01 — document search and logical line navigation.
+// SOPTE v20261226.05.02 — document search and logical line navigation.
 //
 // The editor owns text mutations. This controller owns only transient query
 // state, the original selection boundaries, and the current match index.

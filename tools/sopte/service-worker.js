@@ -2,7 +2,7 @@
 //
 // Change this when releasing a new version of cached application resources.
 // Old SOPTE caches will be removed by the activate handler.
-const CACHE_VERSION = 'v20261226.05.01';
+const CACHE_VERSION = 'v20261226.05.02';
 
 importScripts('./assets/file-types.js?v=' + CACHE_VERSION);
 

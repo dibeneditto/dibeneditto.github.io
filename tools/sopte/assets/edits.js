@@ -1,4 +1,4 @@
-// SOPTE v20261226.05.01 — plain text transformations.
+// SOPTE v20261226.05.02 — plain text transformations.
 //
 // This file runs unchanged as a deferred script for short edits and as a
 // dedicated worker for long edits. Neither path has access to the editor

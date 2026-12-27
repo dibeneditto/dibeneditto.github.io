@@ -1,5 +1,5 @@
 /**
- * SOPTE — Simple Offline Plain Text Editor, version v20261226.05.01
+ * SOPTE — Simple Offline Plain Text Editor, version v20261226.05.02
  *
  * Architecture: vanilla browser JavaScript, no dependencies. This file owns
  * only the editor; site navigation and typography belong to the shared site.
@@ -94,6 +94,7 @@
   function focusAtStart() {
     editor.setSelectionRange(0, 0);
     editor.scrollTop = 0;
+    editor.scrollLeft = 0;
     editor.focus();
   }
 
@@ -488,10 +489,17 @@
     largeMode = !reader.viewing && (large || text.length >= files.LARGE);
     largeLineCount = null;
     wrapCache = null;
-    // Lay out the text in its final wrap mode on the first paint.
-    editor.style.whiteSpace = !reader.viewing && !largeMode && preferences.lineWrap ? 'pre-wrap' : 'pre';
+    // Apply the final wrap, spellcheck and visibility settings before
+    // installing the new text. Avoid scroll and geometry reads until the
+    // column width is ready. Either would force layout of the whole file
+    // at the old width, followed by another layout at the correct width.
+    applyPreferences(preferences, { refresh: false });
     editor.value = text;
     eolSelect.value = eol;
+    const normalized = editor.value;
+    const lineCount = lineNumbers.hidden ? null : countLogicalLines(normalized);
+    if (lineCount !== null) reserveGutterWidth(lineCount);
+    if (largeMode) largeLineCount = lineCount;
 
     if (recovery) {
       baseline = {
@@ -502,15 +510,14 @@
         metadataDirty: recovery.metadataDirty === true
       };
     } else {
-      recordSavedState(editor.value, documentName, eol);
+      recordSavedState(normalized, documentName, eol);
       drafts.clear();
     }
 
     fileNameInput.value = documentName;
-    applyPreferences(preferences, { refresh: false });
-    updateStatus();
+    updateStatus(normalized.length);
     focusAtStart();
-    updateLineNumbers();
+    updateLineNumbers(lineCount);
   }
 
   // A native picker, a drop or an installed app launch may supply a handle.
@@ -989,7 +996,7 @@
     if (wrapChanged) {
       editor.style.whiteSpace = next.lineWrap ? 'pre-wrap' : 'pre';
       editor.style.overflowX = next.lineWrap ? 'hidden' : 'auto';
-      editor.scrollLeft = 0;
+      if (refresh) editor.scrollLeft = 0;
     }
     if (widthChanged || resized || wrapChanged || previous?.showLineNumbers !== next.showLineNumbers ||
         previous?.showStatistics !== next.showStatistics) {
@@ -1052,6 +1059,7 @@
   let lineNumberMode = 'hidden';
   let renderedLineCount = 0;
   let largeLineCount = null;
+  let visibleRange = null;
   let simpleInsertion = false;
   let lineUpdatePending = false;
   let wrapCache = null;
@@ -1210,17 +1218,11 @@
     if (lineNumbers.style.width !== width) lineNumbers.style.width = width;
   }
 
-  // Unwrapped large documents need only the numbers inside the viewport.
-  // A fractional scroll moves the first label by the same number of pixels
-  // as the first visible text row. No offscreen list or spacer is required.
+  // A short buffer above and below the viewport lets most scroll events
+  // move a single span without rebuilding text or laying out new numbers.
+  // All indices are zero-based and the upper bound is exclusive.
   function renderVisibleNumbers() {
     if (largeLineCount === null) largeLineCount = countLogicalLines(editor.value);
-    const height = parseFloat(getComputedStyle(editor).lineHeight);
-    const scrollTop = editor.scrollTop;
-    const first = Math.floor(Math.max(0, scrollTop) / height);
-    const last = Math.min(largeLineCount, first + Math.ceil(editor.clientHeight / height) + 2);
-    const rows = [];
-    for (let row = first; row < last; row++) rows.push(row + 1);
     reserveGutterWidth(largeLineCount);
     if (lineNumberMode !== 'visible') {
       clearMirror();
@@ -1228,15 +1230,44 @@
       lineNumbers.scrollTop = 0;
       lineNumbers.appendChild(document.createElement('span'));
       lineNumberMode = 'visible';
+      visibleRange = null;
     }
+
+    const height = parseFloat(getComputedStyle(editor).lineHeight);
+    const scrollTop = editor.scrollTop;
+    const first = Math.max(0, Math.floor(scrollTop / height));
+    const editorHeight = editor.clientHeight;
+    const capacity = Math.ceil(editorHeight / height) + 2;
+    const last = Math.min(largeLineCount, first + capacity);
     const labels = lineNumbers.children[0];
-    const next = rows.join('\n');
-    if (labels.textContent !== next) labels.textContent = next;
-    const transform = 'translateY(' + (first * height - scrollTop) + 'px)';
-    if (labels.style.transform !== transform) labels.style.transform = transform;
+
+    // A resize changes the buffer size. Deleting lines near the end must
+    // also drop stale numbers, even when the viewport stays in the buffer.
+    if (!visibleRange || visibleRange.capacity !== capacity ||
+        first < visibleRange.start || last > visibleRange.end ||
+        visibleRange.end > largeLineCount) {
+      const margin = Math.ceil(capacity / 2);
+      // Four rows have an integral CSS height for every supported
+      // font size. Start there so scrolling the gutter by an integer
+      // number of pixels retains the baseline of quarter-pixel lines.
+      const start = Math.max(0, Math.floor((first - margin) / 4) * 4);
+      const end = Math.min(largeLineCount, last + margin);
+      const rows = [];
+      for (let row = start; row < end; row++) rows.push(row + 1);
+      labels.textContent = rows.join('\n');
+      // Leave room to scroll the final line into place even when a
+      // horizontal scrollbar reduces the textarea's usable height.
+      labels.style.paddingBottom = editorHeight + 'px';
+      visibleRange = { start, end, capacity };
+    }
+
+    // Reuse the same native scrolling mechanism as the ordinary gutter.
+    // Only the position within the current buffer is needed, even when
+    // the file contains millions of lines.
+    lineNumbers.scrollTop = scrollTop - visibleRange.start * height;
   }
 
-  function updateLineNumbers() {
+  function updateLineNumbers(knownCount = null) {
     if (lineNumbers.hidden) {
       if (lineNumberMode !== 'hidden') {
         clearMirror();
@@ -1256,7 +1287,7 @@
       renderedLineCount = 0;
     }
     const text = editor.value;
-    const count = countLogicalLines(text);
+    const count = knownCount ?? countLogicalLines(text);
     reserveGutterWidth(count);
 
     const mode = chooseLineNumberMode(text, count);

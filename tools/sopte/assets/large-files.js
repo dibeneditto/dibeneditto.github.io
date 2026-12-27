@@ -1,4 +1,4 @@
-// SOPTE v20261226.05.01 — bounded file I/O and read-only navigation.
+// SOPTE v20261226.05.02 — bounded file I/O and read-only navigation.
 //
 // Editing still uses a native textarea. Chunking the file I/O keeps temporary
 // buffers small. Only the read-only viewer avoids loading the entire file.

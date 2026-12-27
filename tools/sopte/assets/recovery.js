@@ -1,4 +1,4 @@
-// SOPTE v20261226.05.01 — local recovery for unsaved documents.
+// SOPTE v20261226.05.02 — local recovery for unsaved documents.
 //
 // IndexedDB is the primary store. A large document travels as a Blob so a
 // transaction does not have to serialize a large JSON string. No permission
